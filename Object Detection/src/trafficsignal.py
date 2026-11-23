@@ -37,5 +37,11 @@ root.grid_rowconfigure(1, weight=1)
 root.grid_columnconfigure(0, weight=1)
 root.grid_columnconfigure(1, weight=1)
 
+# Close after main.DISPLAY_SECONDS, or earlier when 'q' is pressed
+print(f"Signal window closes in {main.DISPLAY_SECONDS} s; press q in it to close it now.")
+root.bind("<KeyPress-q>", lambda event: root.destroy())
+root.after(main.DISPLAY_SECONDS * 1000, root.destroy)
+root.focus_force()
+
 root.mainloop()
 

@@ -1,23 +1,17 @@
-# Requirements
+# Requirements (tested on Python 3.11.9 and 3.12.13, Windows)
 
 ## Python Dependencies
-ultralytics==8.0.199
-numpy==1.24.3
-pandas==2.0.1
-opencv-python==4.7.0.72
+ultralytics==8.4.216
+numpy==2.2.6
+pandas==2.3.3
+opencv-python==4.12.0.88
 cvzone==1.6.1
-matplotlib==3.7.1
-pygame==2.3.0
-scipy==1.10.1
-scikit-learn==1.2.2
-tkinter  
-torch>=1.10.0  # CUDA-compatible version recommended
-torchvision>=0.11.0
-
-## Optional (Recommended)
-# CUDA Toolkit (for GPU acceleration)
-# cudatoolkit>=11.3.1
+matplotlib==3.11.2
+pygame==2.6.1
+scipy==1.17.1
+torch==2.15.0
+torchvision==0.29.2
 
 ## Notes
-# Ensure compatible versions with your Python installation
-# For GPU support, install CUDA-compatible PyTorch version
+# tkinter is part of the Python standard library (Linux: install python3-tk).
+# For GPU support, install a CUDA build of torch/torchvision from https://pytorch.org first.

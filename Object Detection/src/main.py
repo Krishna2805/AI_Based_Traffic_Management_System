@@ -1,8 +1,9 @@
 
 # ------------------------------------------------------------------------------------------
 # MAIN CODE----------------------------------------------------------
-import os 
-import cv2 
+import os
+import time
+import cv2
 from ultralytics import YOLO 
 import numpy as np 
 import pandas as pd 
@@ -10,6 +11,8 @@ from collections import Counter
 import cvzone 
 from tkinter import filedialog
 import tkinter as tk
+
+DISPLAY_SECONDS = 10  # result windows close after this long, or earlier when 'q' is pressed
 
 # Load the YOLO model and class labels
 script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -85,6 +88,7 @@ root.withdraw()
 
 # Store results for each image
 total_priorities_per_image = []
+shown_windows = []
 
 # Select and process up to 4 images
 for i in range(4):
@@ -112,20 +116,28 @@ for i in range(4):
         # Display the image with detected objects in a separate window for each
         window_title = f"Image {i+1}"
         cv2.imshow(window_title, feed)
+        cv2.waitKey(1)  # draw the window now, not only after the last image
+        shown_windows.append(window_title)
 
     print("\nProcessing complete!")
 
+root.destroy()  # the hidden dialog window; left alive, it keeps trafficsignal.py's mainloop from returning
 print("All selected images processed.")
 
 # Print the total priorities for each image
 for i, priority in enumerate(total_priorities_per_image):
     print(f"Total priority for Image {i+1}: {priority}")
 
-# Keep all windows open until closed manually
-while True:
-    if cv2.waitKey(0) & 0xFF == ord('q'):  # Close all windows if 'q' is pressed 
-        break 
- 
+# Keep the image windows open for DISPLAY_SECONDS, until 'q' is pressed, or until every window is closed
+if shown_windows:
+    print(f"Image windows close in {DISPLAY_SECONDS} s; press q in one to close them now.")
+deadline = time.time() + DISPLAY_SECONDS
+while shown_windows and time.time() < deadline:
+    if cv2.waitKey(100) & 0xFF == ord('q'):
+        break
+    if all(cv2.getWindowProperty(t, cv2.WND_PROP_VISIBLE) < 1 for t in shown_windows):
+        break
+
 cv2.destroyAllWindows()
 
 
