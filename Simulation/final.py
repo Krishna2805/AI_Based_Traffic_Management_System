@@ -1,4 +1,6 @@
-import random, time, threading, pygame, sys, os 
+# Modified from Code/YOLO/darkflow/simulation.py in https://github.com/mihir-m-gandhi/Adaptive-Traffic-Signal-Timer
+# Copyright 2020 Mihir Gandhi, Apache License 2.0 (see LICENSES/ and THIRD_PARTY_NOTICES.md). Changed in this project.
+import random, time, threading, pygame, sys, os
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMAGES_DIR = os.path.join(BASE_DIR, "images")
@@ -48,8 +50,6 @@ vehicleCountTexts = ["0", "0", "0", "0"]
 
 # Coordinates of stop lines
 stopLines = {'right': 590, 'down': 330, 'left': 800, 'up': 535}
-defaultStop = {'right': 580, 'down': 320, 'left': 810, 'up': 545}
-stops = {'right': [580,580,580], 'down': [320,320,320], 'left': [810,810,810], 'up': [545,545,545]}
 
 mid = {'right': {'x':705, 'y':445}, 'down': {'x':695, 'y':450}, 'left': {'x':695, 'y':425}, 'up': {'x':695, 'y':400}}
 rotationAngle = 3
@@ -117,40 +117,20 @@ class Vehicle(pygame.sprite.Sprite):
         self.currentImage = pygame.image.load(path)
 
     def setup_position(self):
-        # Set stop line based on vehicles ahead
-        if len(vehicles[self.direction][self.lane]) > 1 and not vehicles[self.direction][self.lane][self.index-1].crossed:
-            prev_vehicle = vehicles[self.direction][self.lane][self.index-1]
-            if self.direction == 'right':
-                self.stop = prev_vehicle.stop - prev_vehicle.currentImage.get_rect().width - gap
-            elif self.direction == 'left':
-                self.stop = prev_vehicle.stop + prev_vehicle.currentImage.get_rect().width + gap
-            elif self.direction == 'down':
-                self.stop = prev_vehicle.stop - prev_vehicle.currentImage.get_rect().height - gap
-            else:  # up
-                self.stop = prev_vehicle.stop + prev_vehicle.currentImage.get_rect().height + gap
-        else:
-            self.stop = defaultStop[self.direction]
-        
-        # Adjust position based on direction
+        # Spawn at the lane start, or just behind the previous vehicle if it is still queued there
+        if self.index == 0 or vehicles[self.direction][self.lane][self.index - 1].crossed:
+            return
+        prev = vehicles[self.direction][self.lane][self.index - 1]
+        w, h = self.currentImage.get_rect().size
+        pw, ph = prev.currentImage.get_rect().size
         if self.direction == 'right':
-            temp = self.currentImage.get_rect().width + gap
-            x[self.direction][self.lane] -= temp
-            stops[self.direction][self.lane] -= temp
+            self.x = min(self.x, prev.x - w - gap)
         elif self.direction == 'left':
-            temp = self.currentImage.get_rect().width + gap
-            x[self.direction][self.lane] += temp
-            stops[self.direction][self.lane] += temp
+            self.x = max(self.x, prev.x + pw + gap)
         elif self.direction == 'down':
-            temp = self.currentImage.get_rect().height + gap
-            y[self.direction][self.lane] -= temp
-            stops[self.direction][self.lane] -= temp
-        elif self.direction == 'up':
-            temp = self.currentImage.get_rect().height + gap
-            y[self.direction][self.lane] += temp
-            stops[self.direction][self.lane] += temp
-
-    def render(self, screen):
-        screen.blit(self.currentImage, (self.x, self.y))     #blit is used to draw images in pygame
+            self.y = min(self.y, prev.y - h - gap)
+        else:  # up
+            self.y = max(self.y, prev.y + ph + gap)
 
     def get_leading_vehicle_distance(self):
         """Calculate distance to vehicle ahead in same lane"""
@@ -337,7 +317,6 @@ class TrafficSignal:
         self.green = green
         self.minimum = minimum
         self.maximum = maximum
-        self.signalText = "30"
         self.totalGreenTime = 0
         self.totalRedTime = 0  # Add counter for total red time
         self.priority = 0  # Add priority field
@@ -353,7 +332,7 @@ class TrafficSignal:
             'car': 2,
             'rickshaw': 2,
             'bus': 3,
-            'truck': 3
+            'truck': 4
         }
         
         for direction in directionNumbers.values():
@@ -450,7 +429,7 @@ def updateValues():
                 signals[i].yellow-=1
         else:
             signals[i].red-=1
-            signals[i].totalRedTime+=1  
+            signals[i].totalRedTime+=1
 
 # Initialization of signals with default values
 def initialize():
@@ -472,12 +451,12 @@ def initialize():
 def generateVehicles():
     while(True):
         vehicle_type = random.randint(0,4)
-        if(vehicle_type==4):  #trucks always go in the non bike lane
+        if(vehicle_type==4):  # bikes always use lane 0
             lane_number = 0
         else:
             lane_number = random.randint(0,1) + 1  #any 
         will_turn = 0
-        if(lane_number==2):     #this function is basically uses rng to see if vehicle turns or not, serves no real purpose except irl traffic management
+        if(lane_number==2):     # vehicles in lane 2 turn with 60% probability
             temp = random.randint(0,4)
             if(temp<=2):
                 will_turn = 1
@@ -536,6 +515,7 @@ class Main:
         self.thread3.daemon = True
         self.thread3.start()
 
+        clock = pygame.time.Clock()
         while True:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
@@ -543,29 +523,11 @@ class Main:
 
             self.screen.blit(self.background, (0, 0))
             for i in range(0, noOfSignals):
-                if (i == currentGreen):
-                    if (currentYellow == 1):
-                        if (signals[i].yellow == 0):
-                            signals[i].signalText = "STOP"
-                        else:
-                            signals[i].signalText = signals[i].yellow
-                        self.screen.blit(self.yellowSignal, signalCoods[i])
-                    else:
-                        if (signals[i].green == 0):
-                            signals[i].signalText = "SLOW"
-                        else:
-                            signals[i].signalText = signals[i].green
-                        self.screen.blit(self.greenSignal, signalCoods[i])
+                if i != currentGreen:
+                    image = self.redSignal
                 else:
-                    if (signals[i].red <= 10):
-                        if (signals[i].red == 0):
-                            signals[i].signalText = "GO"
-                        else:
-                            signals[i].signalText = signals[i].red
-                    else:
-                        signals[i].signalText = "---"
-                    self.screen.blit(self.redSignal, signalCoods[i])
-            signalTexts = ["", "", "", ""]
+                    image = self.yellowSignal if currentYellow == 1 else self.greenSignal
+                self.screen.blit(image, signalCoods[i])
 
             # display signal timer and vehicle count
             for i in range(0, noOfSignals):
@@ -620,5 +582,8 @@ class Main:
             for vehicle in simulation:
                 self.screen.blit(vehicle.currentImage, [vehicle.x, vehicle.y])
                 vehicle.move()
+                if vehicle.crossed and not (-200 < vehicle.x < self.screenWidth + 200 and -200 < vehicle.y < self.screenHeight + 200):
+                    vehicle.kill()  # off screen: stop moving and drawing it
             pygame.display.update()
+            clock.tick(60)  # cap at 60 FPS; speeds are pixels per frame, so an uncapped loop runs faster on fast machines
 Main()
