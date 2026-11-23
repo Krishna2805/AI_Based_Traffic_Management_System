@@ -1,7 +1,7 @@
 # PROJECT CONTEXT: AI-Based Traffic Management System
 
 ## 1. Purpose & Scope
-The **AI-Based Traffic Management System** is a multi-paradigm intelligent transportation project designed to replace rigid, fixed-timer urban traffic signals with dynamic, congestion-aware signal allocation at 4-way intersections. It combines computer vision (**YOLOv8** vehicle detection and priority scoring across `car`, `motorcycle`, `bus`, and `truck`), reinforcement learning (a 1,024-state **Tabular Q-Learning** agent that minimizes vehicle waiting times under asymmetric Poisson arrival rates), and a real-time multithreaded **Pygame 2D physics simulation** with vehicle turning, collision avoidance, and anti-starvation signal overrides.
+The **AI-Based Traffic Management System** is a multi-paradigm intelligent transportation project designed to replace rigid, fixed-timer urban traffic signals with dynamic, congestion-aware signal allocation at 4-way intersections. It combines computer vision (**YOLOv8** vehicle detection and priority scoring across `car`, `motorcycle`, `bus`, and `truck`), reinforcement learning (a 1,024-state **Tabular Q-Learning** agent that chooses which road gets green under asymmetric Poisson arrival rates), and a real-time multithreaded **Pygame 2D simulation** with vehicle turning, car-following, and anti-starvation signal overrides. The three parts are independent programs that do not exchange data.
 
 ---
 
@@ -21,10 +21,10 @@ flowchart TD
     subgraph Reinforcement Learning Module
         Env[TrafficIntersectionEnv: QLearning.py] -->|Discrete State 1024| Agent[QLearningAgent: QLearning.py]
         Agent -->|Action 0-3: Select Green Road| Env
-        Env -->|Poisson Arrivals & Clearing| StepEval[Waiting Time & Starvation Penalties]
+        Env -->|Poisson Arrivals & Clearing| StepEval[Red-Time, Queue & Starvation Penalties]
         StepEval -->|Reward Signal| Agent
         Agent -->|Bellman Updates| QTable[(Saved Weights: q_table.npy)]
-        Agent -->|Evaluation Mode| BaselineCmp[Comparative Eval vs Round-Robin Baseline]
+        Agent -->|Evaluation Mode| BaselineCmp[30-Seed Eval vs Round-Robin & Longest-Queue-First]
     end
 
     subgraph Multithreaded 2D Physics Simulation Module
@@ -32,7 +32,7 @@ flowchart TD
         ThreadTiming[Thread: setTime] -->|Poll VehicleCounter Priorities| SignalsList[(Shared List: signals)]
         ThreadTimer[Thread: simulationTime] -->|6000s Sim Clock| GlobalClock[timeElapsed]
         
-        SignalsList -->|Starvation Check >50s OR Max Priority| SignalState[Green / Yellow / Red Transitions]
+        SignalsList -->|Starvation Check ≥50s OR Max Priority| SignalState[Green / Yellow / Red Transitions]
         VehiclesDict -->|Collision Distance & Stopline Math| PygameLoop[Main Thread: Pygame Render Loop]
         SignalState --> PygameLoop
         PygameLoop -->|1400x800 Canvas| Screen[2D Intersection Window: final.py]
@@ -42,8 +42,8 @@ flowchart TD
 ### Inter-Component Communication Mechanisms
 1. **Module Independence**: The codebase is architected as three standalone subsystems: (1) Computer Vision & Priority Timing, (2) Q-Learning RL Optimization, and (3) Multithreaded Pygame Simulation.
 2. **Direct Module Import Coupling**: `Object Detection/src/trafficsignal.py` directly executes `import main`, reading the global list `main.total_priorities_per_image` computed during `main.py` top-level script execution.
-3. **Shared Memory Multithreading**: `Simulation/final.py` uses shared global dictionaries (`vehicles`, `x`, `y`, `stops`, `stopLines`) and global lists (`signals`) accessed concurrently across 4 daemon threads (`timing`, `initialization`, `generateVehicles`, `simulationTime`) and the main Pygame drawing loop.
-4. **Binary Serialization**: `Q-Learning model/src/QLearning.py` persists its $1024 \times 4$ Q-matrix directly to disk via `np.save()` / `np.load()` as `q_table.npy`.
+3. **Shared Memory Multithreading**: `Simulation/final.py` uses the shared global dictionary `vehicles` and global list `signals` accessed concurrently across 4 daemon threads (`timing`, `initialization`, `generateVehicles`, `simulationTime`) and the main Pygame drawing loop.
+4. **Binary Serialization**: `Q-Learning model/src/QLearning.py` persists its $1024 \times 4$ Q-matrix directly to disk via `np.save()` / `np.load()`. `--demo-only` loads the bundled `q_table.npy`; training saves to `q_table_trained.npy` unless `--out` is given.
 
 ### State Lifecycle and Flow
 - **Vision State**: Captured lane images $\rightarrow$ YOLOv8 bounding boxes $\rightarrow$ Counter dictionary of detected target vehicles $\rightarrow$ Integer priority score per lane $\rightarrow$ Discretized green time tiers (10s, 15s, 20s, 25s, 30s).
@@ -56,15 +56,15 @@ flowchart TD
 
 | Technology | Version / Spec | Purpose & Architectural Justification |
 | :--- | :--- | :--- |
-| **Python** | 3.8+ (tested on 3.11.9) | Core language for computer vision, reinforcement learning, and game simulation. |
-| **Ultralytics YOLOv8** | `ultralytics==8.0.199` | Real-time object detection model (`yolov8m.pt`). Chosen for state-of-the-art inference speed and accuracy on COCO vehicle classes (`car`, `motorcycle`, `bus`, `truck`). |
-| **OpenCV** | `opencv-python==4.7.0.72` | Image loading, resizing (1020x500 standard input), bounding box rendering, and window display. |
+| **Python** | 3.11 or 3.12 (tested on 3.11.9 and 3.12.13; detection crashes on 3.13) | Core language for computer vision, reinforcement learning, and game simulation. |
+| **Ultralytics YOLOv8** | `ultralytics==8.4.216` | Real-time object detection model (`yolov8m.pt`). Chosen for state-of-the-art inference speed and accuracy on COCO vehicle classes (`car`, `motorcycle`, `bus`, `truck`). |
+| **OpenCV** | `opencv-python==4.12.0.88` | Image loading, resizing (1020x500 standard input), bounding box rendering, and window display. |
 | **cvzone** | `cvzone==1.6.1` | High-level OpenCV helper for clean bounding box labels and text rendering overlays. |
-| **Pygame** | `pygame==2.3.0` | 2D graphical game engine. Powers the 1400x800 intersection simulation, sprite management, sprite rotation, and physics updates. |
-| **NumPy** | `numpy==1.24.3` | Matrix operations, tabular Q-table manipulation, Poisson random sampling, and `.npy` serialization. |
-| **Pandas** | `pandas==2.0.1` | Converts YOLOv8 bounding box tensor outputs to structured DataFrames for filtering and iteration. |
+| **Pygame** | `pygame==2.6.1` | 2D graphical game engine. Powers the 1400x800 intersection simulation, sprite management, sprite rotation, and physics updates. |
+| **NumPy** | `numpy==2.2.6` | Matrix operations, tabular Q-table manipulation, Poisson random sampling, and `.npy` serialization. |
+| **Pandas** | `pandas==2.3.3` | Converts YOLOv8 bounding box tensor outputs to structured DataFrames for filtering and iteration. |
 | **Tkinter** | Standard Library | GUI toolkit for file dialog prompts (`askopenfilename`) and 2x2 grid signal allocation dashboards. |
-| **PyTorch / Torchvision** | `torch>=1.10.0` | Deep learning backend executing YOLOv8 model inference on CPU or CUDA GPU. |
+| **PyTorch / Torchvision** | `torch==2.15.0`, `torchvision==0.29.2` | Deep learning backend executing YOLOv8 model inference on CPU or CUDA GPU. |
 
 ---
 
@@ -74,9 +74,10 @@ flowchart TD
 AI-Based-Traffic-Management-System/
 ├── README.md                           # Comprehensive project overview & quickstart guide
 ├── requirements.txt                    # Python package dependencies
-├── PROJECT_REPORT.md                   # Technical analysis & architectural breakdown
+├── THIRD_PARTY_NOTICES.md              # Attribution for the adapted simulation code and images
+├── LICENSES/                           # Third-party license texts
 ├── Object Detection/                   # Computer Vision & Priority Timing Module
-│   ├── set1/                           # Sample lane images (lane1.jpg, Lane2.jpg, Lane3.png, Lane4.jpg, trucks.jpg)
+│   ├── set1/                           # Sample lane images (lane1_empty_road.jpg … lane4_heavy_mixed.jpg, extra_*.jpg; Wikimedia Commons, see CREDITS.md)
 │   └── src/
 │       ├── classes.txt                 # COCO dataset 80 class labels index
 │       ├── main.py                     # YOLOv8 inference, vehicle counting, priority computation & image display
@@ -97,18 +98,18 @@ AI-Based-Traffic-Management-System/
         └── up/ (car.png, bus.png, truck.png, bike.png, rickshaw.png)
 ```
 
-### Module Responsibilities & Misleading Name Flags
+### Module Responsibilities
 - **`Object Detection/src/main.py`**: Executes YOLOv8 detection on 4 user-selected images, draws bounding boxes, and computes cumulative vehicle priority per image.
-- **`Object Detection/src/trafficsignal.py`**: Tkinter UI wrapper for green time allocation. *(Flag: Misleading Coupling — importing this file immediately runs the interactive file dialogs and OpenCV windows in `main.py`)*.
+- **`Object Detection/src/trafficsignal.py`**: Tkinter UI wrapper for green time allocation. Importing it runs the interactive file dialogs and OpenCV windows in `main.py` first..
 - **`Q-Learning model/src/QLearning.py`**: Self-contained RL module implementing environment, tabular agent, Bellman updates, Poisson vehicle generation, starvation penalties, and evaluation comparison.
-- **`Simulation/final.py`**: The complete Pygame intersection simulator. *(Flag: Misleading name — `final.py` is not a build artifact, but the primary simulation application)*.
+- **`Simulation/final.py`**: The complete Pygame intersection simulator. Despite the name, it is the main simulation program, not a build artifact..
 - **`Simulation/images/`**: Direction-specific sprite folders (`right/`, `down/`, `left/`, `up/`) containing pre-rotated vehicle assets.
 
 ---
 
 ## 5. Critical Files (The Load-Bearing Core)
 
-### 1. `c:\Files\Coding\Projects\AI-Based-Traffic-Management-System\Object Detection\src\main.py`
+### 1. `Object Detection/src/main.py`
 - **Why it's critical**: Core computer vision engine. Loads YOLOv8, detects traffic objects, filters non-vehicle classes, and computes weighted priority scores.
 - **Key Functions/Classes**:
   - `object_detc(feed)`: Runs `model.predict(feed)`, converts detections to a pandas DataFrame, draws magenta bounding boxes `(255, 0, 255)`, overlays class text via `cvzone`, and returns detected class names.
@@ -119,7 +120,7 @@ AI-Based-Traffic-Management-System/
   - Automatically falls back to downloading `"yolov8m.pt"` from the Ultralytics cloud if the local weights file is not in `src/`.
   - Has un-guarded top-level execution code (no `if __name__ == '__main__':`), which causes side effects when imported by other modules.
 
-### 2. `c:\Files\Coding\Projects\AI-Based-Traffic-Management-System\Object Detection\src\trafficsignal.py`
+### 2. `Object Detection/src/trafficsignal.py`
 - **Why it's critical**: Translates numerical vision priority scores into actionable green signal duration allocations in a GUI.
 - **Key Functions/Classes**:
   - `calculate_green_time(priority)`: Threshold mapping function:
@@ -132,7 +133,7 @@ AI-Based-Traffic-Management-System/
 - **Non-Obvious Details**:
   - Line 3 (`import main`) triggers the entire 4-image selection and YOLO detection loop synchronously before the Tkinter window is constructed.
 
-### 3. `c:\Files\Coding\Projects\AI-Based-Traffic-Management-System\Simulation\final.py`
+### 3. `Simulation/final.py`
 - **Why it's critical**: The multi-threaded Pygame visualization and traffic physics simulator. Manages vehicle movement, turning dynamics, car-following spacing, signal timing, and starvation prevention.
 - **Key Functions/Classes**:
   - `Vehicle(pygame.sprite.Sprite)`: Controls vehicle coordinates, speed, rotation during turns, distance-to-stopline calculations, and sprite rendering.
@@ -140,37 +141,32 @@ AI-Based-Traffic-Management-System/
   - `Vehicle.move()`: Coordinates distance-to-stopline deceleration, safe distance maintenance (`safe_distance = 35`), signal stop compliance, and direction-specific handlers (`__handle_right_movement`, `__handle_down_movement`, etc.).
   - `VehicleCounter`: Class providing helper methods (`getBikeCount`, `getCarCount`, `getRickshawCount`, `getBusCount`, `getTruckCount`) for uncrossed vehicles per direction.
   - `TrafficSignal`: Class managing signal state variables (`red`, `yellow`, `green`, `totalGreenTime`, `totalRedTime`, `priority`).
-  - `TrafficSignal.updatePriorities()`: Static priority calculator (`bike: 1`, `car: 2`, `rickshaw: 2`, `bus: 3`, `truck: 3`).
+  - `TrafficSignal.updatePriorities()`: Static priority calculator (`bike: 1`, `car: 2`, `rickshaw: 2`, `bus: 3`, `truck: 4`).
   - `setTime()`: Signal controller thread loop. Enforces `min_green_time = 10s`, transitions through `defaultYellow = 5s`, and forces a 15s green phase if any lane exceeds `max_red_time = 50s` (starvation guard).
   - `generateVehicles()`: Vehicle spawner thread loop. Spawns random vehicles every 1.2s across directions 0–3 and lanes 0–2.
   - `Main()`: Pygame display loop controller (1400x800 window at `images/mod_int.png`).
 - **Non-Obvious Details**:
   - Vehicles in lane 2 have a random 60% probability (`temp <= 2` out of 0..4) of executing a 90-degree right turn at the intersection midpoint (`mid`).
   - Vehicles calculate collision distance based on rotated bounding box dimensions (`currentImage.get_rect().height` vs `width`) once rotated $\ge 45^\circ$.
-  - Signal transitions sleep the timing thread using `time.sleep()`, during which `updateValues()` is paused, causing signal countdowns to hold steady during yellow intervals.
+  - Signal transitions sleep the timing thread using `time.sleep()`, during which `updateValues()` is paused, so the internal signal timers do not advance during yellow intervals. No countdown is drawn; each signal shows its priority (`P:`) and waiting-vehicle count.
+  - A new vehicle spawns at its lane start, or just behind the previous vehicle if that one is still queued there. Vehicles that have crossed and left the screen are removed from the sprite group, and the render loop is capped at 60 FPS (`pygame.time.Clock`).
+  - Adapted from Mihir Gandhi's Adaptive-Traffic-Signal-Timer (Apache-2.0); see `THIRD_PARTY_NOTICES.md`.
 
-### 4. `c:\Files\Coding\Projects\AI-Based-Traffic-Management-System\Q-Learning model\src\QLearning.py`
-- **Why it's critical**: Core reinforcement learning module. Formulates traffic signal optimization as a Markov Decision Process (MDP) and trains an agent to minimize waiting time under asymmetric Poisson vehicle arrivals.
+### 4. `Q-Learning model/src/QLearning.py`
+- **Why it's critical**: Core reinforcement learning module. Formulates traffic signal optimization as a Markov Decision Process (MDP) and trains an agent under asymmetric Poisson vehicle arrivals.
 - **Key Functions/Classes**:
   - `TrafficIntersectionEnv`: Simulation environment with 1,024 discrete states ($4^4 \text{ queue bins} \times 4 \text{ current green phases}$).
-  - `TrafficIntersectionEnv.step(action, arrivals)`: Clears up to 5 vehicles from the green road, adds Poisson arrivals `[3.0, 1.0, 2.5, 1.0]`, updates waiting times (+30s for red roads, reset to 0 for green), and calculates composite reward.
+  - `TrafficIntersectionEnv.step(action, arrivals)`: Clears up to 5 vehicles from the green road, adds Poisson arrivals `[3.0, 1.0, 2.5, 1.0]` (queue cap 20), updates red times (+30s for red roads, reset to 0 for green), and returns reward `-(red_time_sum/100) - (queue/10) - switch_penalty - starvation/100 + clearing_bonus`.
   - `TrafficIntersectionEnv._discretize_queue(queue_size)`: Bins continuous queue sizes into 0 (empty: 0), 1 (low: 1-3), 2 (medium: 4-8), 3 (high: 9+).
   - `QLearningAgent`: Tabular Q-Learning agent with $\epsilon$-greedy action selection and Bellman equation updates:
     $$Q(s, a) \leftarrow Q(s, a) + \alpha [r + \gamma \max_{a'} Q(s', a') - Q(s, a)]$$
-  - `train(episodes, steps_per_episode)`: Runs training loop over 2,000 episodes (200 steps each), decays $\epsilon$ from 1.0 to 0.01, tracks convergence metrics, and saves `q_table.npy`.
-  - `evaluate(agent, num_steps)`: Compares the trained agent against a round-robin baseline using identical seeded Poisson arrival schedules across total reward, average wait time, vehicles cleared, and queue size.
+  - `train(episodes, steps_per_episode, out_path, seed)`: Runs a seeded training loop over 2,000 episodes (200 steps each), decays $\epsilon$ from 1.0 to 0.01, tracks convergence metrics, and saves to `q_table_trained.npy` (or `--out`).
+  - `evaluate(agent, num_steps, num_seeds)`: Compares the greedy agent with round-robin and longest-queue-first on 30 seeded arrival schedules (200 steps each), reporting average vehicle wait (Little's law), vehicles cleared, average queue and longest red time.
   - `analyze_q_table(agent)`: Diagnostic tool inspecting state visitation coverage and preferred action distributions.
 - **Non-Obvious Details**:
   - The arrival rate sum (7.5 vehicles/step) intentionally exceeds the clearance capacity (5.0 vehicles/step), forcing the agent to prioritize congested roads rather than cycling symmetrically.
-  - Evaluates pre-clear queues to award an extra $+2.0$ reward bonus when the agent chooses the road with the single highest queue.
+  - The red times dominate the reward but are not in the state. The bundled policy still beats round-robin on average wait (270.2 s vs 302.3 s) and vehicles cleared (964.7 vs 892.7); its longest red time averages 358 s. Two redesigns were tried and rejected (see `Q-Learning model/Q_LEARNING_README.md`, "Design History").
 
-```
-PASTE THESE FILES VERBATIM:
-- c:\Files\Coding\Projects\AI-Based-Traffic-Management-System\Object Detection\src\main.py
-- c:\Files\Coding\Projects\AI-Based-Traffic-Management-System\Object Detection\src\trafficsignal.py
-- c:\Files\Coding\Projects\AI-Based-Traffic-Management-System\Simulation\final.py
-- c:\Files\Coding\Projects\AI-Based-Traffic-Management-System\Q-Learning model\src\QLearning.py
-```
 
 ---
 
@@ -186,25 +182,25 @@ PASTE THESE FILES VERBATIM:
     ├──> [2.1] main.py initializes YOLO("yolov8m.pt") and loads classes.txt
     │
     ├──> [2.2] Loops i = 0..3: Opens Tkinter filedialog.askopenfilename()
-    │    ├── User selects lane image (e.g. Object Detection/set1/lane1.jpg)
+    │    ├── User selects lane image (e.g. Object Detection/set1/lane3_city_buses.jpg)
     │    ├── cv2.imread() loads image -> Resized to (1020, 500)
     │    ├── object_detc(feed) -> YOLOv8 predicts bounding boxes
-    │    ├── Filter detections in CountObInImg() -> {"car": 4, "bus": 1, "truck": 1, "motorcycle": 2}
-    │    ├── CalculateTotalPriority() -> (4*2) + (1*3) + (1*4) + (2*1) = 17
-    │    ├── Appends priority (17) to total_priorities_per_image
+    │    ├── Filter detections in CountObInImg() -> {"car": 6, "motorcycle": 0, "bus": 3, "truck": 0}
+    │    ├── CalculateTotalPriority() -> (6*2) + (3*3) = 21
+    │    ├── Appends priority (21) to total_priorities_per_image
     │    └── cv2.imshow("Image 1", feed) renders annotated frame
     │
-    └──> [2.3] cv2.waitKey(0) blocks until user presses 'q' -> cv2.destroyAllWindows()
+    └──> [2.3] cv2.waitKey(100) loop for DISPLAY_SECONDS (10 s), ended early by 'q' or by closing every image window -> cv2.destroyAllWindows()
     │
     ▼
 [3] Control returns to trafficsignal.py:
     │
     ├──> Iterates enumerate(main.total_priorities_per_image):
-    │    ├── Priority 17 -> calculate_green_time(17) -> returns 20 seconds
-    │    └── Creates Tkinter Frame & Label: "Lane 1 \n Priority: 17 \n Green Time: 20 seconds"
+    │    ├── Priority 21 -> calculate_green_time(21) -> returns 25 seconds
+    │    └── Creates Tkinter Frame & Label: "Lane 1 \n Priority: 21 \n Green Time: 25 seconds"
     │
     ▼
-[4] root.mainloop() renders 2x2 Tkinter dashboard on screen
+[4] root.mainloop() renders 2x2 Tkinter dashboard on screen; it closes after DISPLAY_SECONDS (10 s) or when 'q' is pressed
 ```
 
 ### Flow 2: Multithreaded Pygame Simulation Execution
@@ -219,7 +215,7 @@ PASTE THESE FILES VERBATIM:
 [2] Concurrent Thread: setTime() Loop:
     │
     ├──> Calls TrafficSignal.updatePriorities() -> Queries VehicleCounter for uncrossed vehicle counts
-    ├──> Priority calculation: bike*1 + car*2 + rickshaw*2 + bus*3 + truck*3
+    ├──> Priority calculation: bike*1 + car*2 + rickshaw*2 + bus*3 + truck*4
     ├──> Check Starvation: Is any red signal totalRedTime >= 50s?
     │    ├── YES -> Force yellow transition (5s) -> Give forced green (15s) to starving lane
     │    └── NO  -> Check if current green totalGreenTime >= 10s AND another lane has higher priority
@@ -227,7 +223,7 @@ PASTE THESE FILES VERBATIM:
     └──> Calls updateValues() -> Decrements timers every 1 second
     │
     ▼
-[3] Main Thread: Pygame Render Loop (60 FPS):
+[3] Main Thread: Pygame Render Loop (capped at 60 FPS by pygame.time.Clock):
     │
     ├──> blit(background, (0,0))
     ├──> Render signal graphics (red/yellow/green sprites) & Priority text ("P: 24")
@@ -236,7 +232,8 @@ PASTE THESE FILES VERBATIM:
          ├── vehicle.move() -> Computes distance to stopline & leading vehicle distance
          ├── Applies deceleration if approaching red signal or leading vehicle
          ├── Interpolates rotation angle if turning in lane 2 (x += 2, y += 1.8, rotate 3 deg)
-         └── blit(vehicle.currentImage, (vehicle.x, vehicle.y))
+         ├── blit(vehicle.currentImage, (vehicle.x, vehicle.y))
+         └── vehicle.kill() once it has crossed and left the screen
 ```
 
 ### Flow 3: Tabular Q-Learning Step & Bellman Update
@@ -253,12 +250,10 @@ PASTE THESE FILES VERBATIM:
     ▼
 [3] Step Execution: TrafficIntersectionEnv.step(action)
     │
-    ├──> Deduct switch penalty (-2) if action != current_green
     ├──> Clear min(queue[action], 5) vehicles from green road
-    ├──> Add Poisson-distributed vehicle arrivals to all 4 roads
-    ├──> Update waiting times: Red roads += 30s; Green road = 0s
-    ├──> Calculate penalties: -(total_waiting/100) - (total_queue/10) - (starvation_penalty/100)
-    ├──> Add clearing bonus: (cleared * 0.5) + (2.0 if action was highest queue road)
+    ├──> Add Poisson-distributed vehicle arrivals to all 4 roads (cap 20 per road)
+    ├──> Update red times: Red roads += 30s; Green road = 0s
+    ├──> Reward: -(red_time_sum/100) - (total_queue/10) - switch_penalty(2) - (starvation_penalty/100) + clearing_bonus
     └──> Encode next state s'
     │
     ▼
@@ -287,24 +282,24 @@ PASTE THESE FILES VERBATIM:
 - `defaultRed`: `120s`, `defaultYellow`: `5s`, `defaultGreen`: `15s`, `defaultMinimum`: `10s`, `defaultMaximum`: `60s`.
 - `max_red_time` (Starvation threshold): `50s`.
 - Vehicle Speeds: `{'car': 2, 'bus': 1.8, 'truck': 1.8, 'rickshaw': 2, 'bike': 2.5}`.
-- Vehicle Priority: `{'bike': 1, 'car': 2, 'rickshaw': 2, 'bus': 3, 'truck': 3}`.
+- Vehicle Priority: `{'bike': 1, 'car': 2, 'rickshaw': 2, 'bus': 3, 'truck': 4}`.
 - Vehicle Spacing: `gap = 25` (stopping gap), `gap2 = 35` (moving gap), `stopping_distance = 50`.
 - Stopline Coordinates: `{'right': 590, 'down': 330, 'left': 800, 'up': 535}`.
 
 #### 3. Q-Learning Hyperparameters (`Q-Learning model/src/QLearning.py`)
 - State Space: `1,024` states ($4^4 \times 4$).
 - Action Space: `4` actions (Roads 0, 1, 2, 3).
-- Queue Discretization Edges: `[0, 3, 8, 15]` (Empty: 0, Low: 1-3, Medium: 4-8, High: 9+).
+- Queue Discretization Edges: `[0, 3, 8]` (Empty: 0, Low: 1-3, Medium: 4-8, High: 9+).
 - Arrival Rates ($\lambda$ per road): `[3.0, 1.0, 2.5, 1.0]`.
 - Clearing Capacity: `5` vehicles per green step.
-- `GREEN_DURATION`: `30s`, `MAX_QUEUE_SIZE`: `20`, `STARVATION_THRESHOLD`: `120s`, `SWITCH_PENALTY`: `2`.
+- `GREEN_DURATION`: `30s`, `MAX_QUEUE_SIZE`: `20`.
 - RL Defaults: `episodes = 2000`, `steps_per_episode = 200`, `lr (\alpha) = 0.1`, `gamma (\gamma) = 0.95`, `epsilon_decay = 0.997`, `epsilon_min = 0.01`.
 
 ---
 
 ## 8. External Interfaces
 
-1. **Ultralytics Weights Repository**: `https://github.com/ultralytics/assets/releases/download/v8.2.0/yolov8m.pt` (automatically fetched on first inference if missing).
+1. **Ultralytics Weights Repository**: `https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8m.pt` (automatically fetched on first inference if missing).
 2. **OpenCV HighGUI Windows**: `cv2.imshow` renders individual windows (`"Image 1"`, `"Image 2"`, etc.) for visual validation.
 3. **Tkinter Desktop Window**: System native window rendering the 2x2 signal timing allocation grid.
 4. **Pygame Display Surface**: Hardware-accelerated 2D surface (`pygame.display.set_mode((1400, 800))`).
@@ -332,7 +327,7 @@ pip install -r requirements.txt
 cd "Object Detection/src"
 python main.py
 # File dialog will prompt to select 4 images (use sample images in Object Detection/set1/)
-# Press 'q' on OpenCV windows to exit
+# OpenCV windows close after 10 s; press 'q' in one to close them sooner
 ```
 
 ### Running Module 2: Traffic Signal Duration Dashboard
@@ -377,11 +372,10 @@ python final.py
    - *Rationale*: Allows researchers and developers to test, train, and benchmark computer vision models and RL policies independently without requiring a running game simulation.
 2. **Tabular Q-Learning vs. Deep Q-Networks (DQN) (Trade-off: Simplicity/Interpretability vs. Continuous State Granularity)**:
    - *Decision*: Discretize traffic queue levels into 4 bins per road ($4^4 \times 4 = 1,024$ total states) and use tabular Q-learning.
-   - *Rationale*: Tabular representations guarantee fast convergence within minutes on CPU without GPU overhead, allow direct inspection of all 1,024 policy actions, and avoid deep neural network instability.
-3. **Dual Starvation Prevention Mechanisms**:
+   - *Rationale*: A 1,024 × 4 table trains in about 20 seconds on a CPU, every policy action can be inspected directly, and there is no neural network to tune.
+3. **Starvation Prevention**:
    - *Simulation (`final.py`)*: Hard 50-second timeout (`max_red_time = 50`) forces a 15-second green phase regardless of other lane queues.
-   - *RL Environment (`QLearning.py`)*: Soft continuous penalty scaling above 120 seconds (`(waiting_time - 120) * 2`).
-   - *Rationale*: Ensures fairness in urban traffic where low-density side streets would otherwise be starved indefinitely by heavy main-artery traffic.
+   - *RL Environment (`QLearning.py`)*: Soft penalty above 120 s of red (`(red_time - 120) * 2`). The bundled policy's longest red time still averages 358 s (round-robin: 90 s).
 4. **Pre-Rotated Directional Sprites vs. Dynamic Runtime Rotation**:
    - *Decision*: `Simulation/images/` contains pre-rendered directional folders (`right/`, `down/`, `left/`, `up/`) for base sprites, reserving runtime dynamic rotation (`pygame.transform.rotate`) strictly for active turning maneuvers.
    - *Rationale*: Significantly reduces CPU sprite blitting overhead during straight-line travel.
@@ -392,10 +386,10 @@ python final.py
 
 1. **`trafficsignal.py` Import Side-Effect**:
    - *Fragile Area*: `trafficsignal.py` executes `import main`. Because `main.py` lacks an `if __name__ == '__main__':` guard, importing `trafficsignal` forces the user to select 4 images via file dialogs and view OpenCV windows before constructing the Tkinter GUI.
-2. **Working Directory Dependency**:
-   - *Fragile Area*: `Simulation/final.py` loads images using relative paths (`pygame.image.load('images/mod_int.png')`). Running `python Simulation/final.py` from the project root fails unless the current working directory is `Simulation/`.
+2. **Q-Learning Fairness**:
+   - *Fragile Area*: The reward depends on red times the state does not observe; in the 30-seed evaluation the longest red time averages 358 s, against 90 s for round-robin. A pre-registered fairness-aware redesign failed (`Q-Learning model/PREREG.md`).
 3. **Thread Synchronization and `time.sleep()` in Simulation**:
-   - *Fragile Area*: `Simulation/final.py` uses `time.sleep()` inside the `setTime()` timing thread. During the 5-second yellow interval, `updateValues()` is paused, causing signal countdown numbers to freeze.
+   - *Fragile Area*: `Simulation/final.py` uses `time.sleep()` inside the `setTime()` timing thread. During the 5-second yellow interval, `updateValues()` is paused, so `totalRedTime` and the other signal timers do not advance.
 4. **Absence of Unit Tests**:
    - *Fragile Area*: There are no formal automated unit tests verifying coordinate math, queue discretization edge cases, or priority calculations.
 

@@ -8,6 +8,7 @@ venv/
 .venv/
 env/
 .env
+.env.*
 
 # IDEs and editors
 .vscode/
@@ -36,6 +37,9 @@ PROJECT_REPORT.md
 *.pt
 Object Detection/*.pt
 Object Detection/src/*.pt
+
+# Default training output (python QLearning.py); the bundled table is q_table.npy
+q_table_trained.npy
 
 # Allow 32KB pre-trained Q-table policy
 !q_table.npy
