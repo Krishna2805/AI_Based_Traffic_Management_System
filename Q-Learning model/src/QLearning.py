@@ -2,15 +2,16 @@
 Q-Learning Traffic Signal Optimization
 =======================================
 A Tabular Q-Learning reinforcement learning agent that learns to control
-traffic signals at a 4-way intersection to minimize total vehicle waiting time.
+traffic signals at a 4-way intersection to minimize the number of queued vehicles
+(and therefore vehicle waiting time).
 
 The agent observes discretized queue levels on each road and the current green
 phase, then decides which road should receive the next green signal.
 
 Usage:
-    python QLearning.py                    # Train and evaluate
+    python QLearning.py                    # Train (writes q_table_trained.npy) and evaluate
     python QLearning.py --episodes 5000    # Custom episode count
-    python QLearning.py --demo-only        # Load saved Q-table, evaluate only
+    python QLearning.py --demo-only        # Load bundled q_table.npy, evaluate only
     python QLearning.py --verbose          # Show detailed training progress
 
 Author: AI-Based Traffic Management System Project
@@ -32,10 +33,7 @@ if sys.platform == 'win32':
 
 NUM_ROADS = 4
 QUEUE_BINS = 4          # Discretization levels: empty(0), low(1), medium(2), high(3)
-QUEUE_BIN_EDGES = [0, 3, 8, 15]  # Thresholds: 0=empty, 1-3=low, 4-8=med, 9-15=high, 16+=high
-
-# Vehicle priority weights (preserved from original project)
-VEHICLE_PRIORITY = {'bike': 1, 'car': 2, 'truck_bus': 3}
+QUEUE_BIN_EDGES = [0, 3, 8]  # Thresholds: 0=empty, 1-3=low, 4-8=medium, 9+=high
 
 # Environment parameters
 GREEN_DURATION = 30         # seconds per green phase
@@ -61,7 +59,8 @@ DEFAULT_EXPLORATION_DECAY = 0.997
 
 # File paths
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-Q_TABLE_PATH = os.path.join(SCRIPT_DIR, "q_table.npy")
+Q_TABLE_PATH = os.path.join(SCRIPT_DIR, "q_table.npy")                  # bundled table (--demo-only)
+TRAINED_Q_TABLE_PATH = os.path.join(SCRIPT_DIR, "q_table_trained.npy")  # default training output
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -81,9 +80,11 @@ class TrafficIntersectionEnv:
     Action Space:
         4 actions — give green to road 0, 1, 2, or 3.
 
-    Reward:
-        Negative total waiting time across all roads, with penalties for
-        signal switching and starvation.
+    Reward (original design, kept with the bundled table):
+        -(sum of per-road red times / 100) - (total queue / 10) - switch penalty
+        - starvation penalty / 100 + clearing bonus.
+        The red times are not part of the state; see Q_LEARNING_README.md
+        ("Design history") for why the two redesigns tried were not adopted.
     """
 
     def __init__(self, arrival_rates=None):
@@ -95,12 +96,10 @@ class TrafficIntersectionEnv:
         """Reset the environment to initial conditions."""
         # Vehicle queues: actual count of waiting vehicles per road
         self.queues = np.random.randint(0, 8, size=self.num_roads).astype(float)
-        # Waiting time accumulated per road (in seconds)
+        # Seconds since each road last had green
         self.waiting_times = np.zeros(self.num_roads)
         # Current green signal
         self.current_green = np.random.randint(0, self.num_roads)
-        # Step counter
-        self.step_count = 0
         return self._get_state()
 
     def _discretize_queue(self, queue_size):
@@ -117,13 +116,11 @@ class TrafficIntersectionEnv:
 
     def _get_state(self):
         """Encode the current environment state as a single integer index."""
-        bins = [self._discretize_queue(q) for q in self.queues]
         # Encode as a single integer: b0 * 256 + b1 * 64 + b2 * 16 + b3 * 4 + green
         state = 0
-        for b in bins:
-            state = state * QUEUE_BINS + b
-        state = state * self.num_roads + self.current_green
-        return state
+        for q in self.queues:
+            state = state * QUEUE_BINS + self._discretize_queue(q)
+        return state * self.num_roads + self.current_green
 
     @staticmethod
     def state_space_size():
@@ -150,16 +147,12 @@ class TrafficIntersectionEnv:
             reward (float): Reward received for this step.
             info (dict): Diagnostic information for logging.
         """
-        self.step_count += 1
-
-        # ── 1. Apply signal switching penalty ──
-        switch_cost = 0
-        if action != self.current_green:
-            switch_cost = SWITCH_PENALTY  # Cost of yellow phase transition
+        # ── 1. Signal switching penalty ──
+        switch_cost = SWITCH_PENALTY if action != self.current_green else 0
         self.current_green = action
 
         # ── 2. Clear vehicles from the green road ──
-        pre_clear_queue = self.queues[action]  # Track queue before clearing
+        pre_clear_queue = self.queues[action]
         cleared = min(self.queues[action], VEHICLES_CLEARED_PER_GREEN)
         self.queues[action] = max(0, self.queues[action] - cleared)
 
@@ -174,37 +167,19 @@ class TrafficIntersectionEnv:
                 arr = np.random.poisson(self.arrival_rates[i])
                 self.queues[i] = min(self.queues[i] + arr, MAX_QUEUE_SIZE)
 
-        # ── 4. Update waiting times ──
+        # ── 4. Time since green: green road resets, red roads +30 s ──
         for i in range(self.num_roads):
-            if i == action:
-                self.waiting_times[i] = 0  # Green road's waiting time resets
-            else:
-                # Waiting time increases proportional to queue size
-                self.waiting_times[i] += GREEN_DURATION
+            self.waiting_times[i] = 0 if i == action else self.waiting_times[i] + GREEN_DURATION
 
-        # ── 5. Calculate reward ──
-        total_waiting = np.sum(self.waiting_times)
+        # ── 5. Reward (original design) ──
         total_queue = np.sum(self.queues)
-
-        # Starvation penalty: any road waiting too long
-        starvation_penalty = 0
-        for i in range(self.num_roads):
-            if self.waiting_times[i] > STARVATION_THRESHOLD:
-                starvation_penalty += (self.waiting_times[i] - STARVATION_THRESHOLD) * 2
-
-        # Base cost: penalize total waiting time and queue buildup
-        reward = -(total_waiting / 100.0) - (total_queue / 10.0) - switch_cost - starvation_penalty / 100.0
-
-        # ── 6. Smart clearing bonus ──
-        # Strongly reward clearing busy roads — this is what differentiates
-        # the RL agent from round-robin. Pre-clear queue is used so the agent
-        # gets credit for choosing a congested road.
-        clearing_bonus = cleared * 0.5  # Proportional to vehicles actually cleared
-        # Extra bonus if the agent chose the road with the highest queue
-        max_queue_before = max(pre_clear_queue, *[self.queues[j] for j in range(self.num_roads) if j != action])
-        if pre_clear_queue >= max_queue_before:
-            clearing_bonus += 2.0  # Bonus for targeting the worst road
-        reward += clearing_bonus
+        starvation_penalty = np.sum(np.maximum(0, self.waiting_times - STARVATION_THRESHOLD) * 2)
+        reward = (-(np.sum(self.waiting_times) / 100.0) - (total_queue / 10.0)
+                  - switch_cost - starvation_penalty / 100.0)
+        # Clearing bonus: 0.5 per vehicle cleared, +2 if the chosen road had the longest queue
+        reward += cleared * 0.5
+        if pre_clear_queue >= max(self.queues[j] for j in range(self.num_roads) if j != action):
+            reward += 2.0
 
         next_state = self._get_state()
 
@@ -213,10 +188,7 @@ class TrafficIntersectionEnv:
             'waiting_times': self.waiting_times.copy(),
             'cleared': cleared,
             'action': action,
-            'total_waiting': total_waiting,
             'total_queue': total_queue,
-            'starvation_penalty': starvation_penalty,
-            'switch_cost': switch_cost,
         }
 
         return next_state, reward, info
@@ -285,7 +257,7 @@ class QLearningAgent:
         """Reduce exploration rate after each episode."""
         self.epsilon = max(self.epsilon_min, self.epsilon * self.epsilon_decay)
 
-    def save(self, path=Q_TABLE_PATH):
+    def save(self, path=TRAINED_Q_TABLE_PATH):
         """Save trained Q-table to disk."""
         np.save(path, self.q_table)
         print(f"  Q-table saved to: {path}")
@@ -306,7 +278,7 @@ class QLearningAgent:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def train(episodes=DEFAULT_EPISODES, steps_per_episode=DEFAULT_STEPS_PER_EPISODE,
-          verbose=False):
+          verbose=False, out_path=TRAINED_Q_TABLE_PATH, seed=0):
     """
     Train the Q-Learning agent on the traffic intersection environment.
 
@@ -314,11 +286,14 @@ def train(episodes=DEFAULT_EPISODES, steps_per_episode=DEFAULT_STEPS_PER_EPISODE
         episodes: Number of training episodes.
         steps_per_episode: Steps per episode.
         verbose: If True, print per-episode details.
+        out_path: Where to save the trained Q-table.
+        seed: NumPy random seed (same seed -> same Q-table).
 
     Returns:
         agent: The trained QLearningAgent.
         reward_history: List of total rewards per episode.
     """
+    np.random.seed(seed)
     env = TrafficIntersectionEnv()
     agent = QLearningAgent(
         state_size=TrafficIntersectionEnv.state_space_size(),
@@ -346,7 +321,7 @@ def train(episodes=DEFAULT_EPISODES, steps_per_episode=DEFAULT_STEPS_PER_EPISODE
     for episode in range(episodes):
         state = env.reset()
         total_reward = 0
-        total_waiting = 0
+        total_queue = 0
 
         for step in range(steps_per_episode):
             action = agent.choose_action(state)
@@ -354,10 +329,10 @@ def train(episodes=DEFAULT_EPISODES, steps_per_episode=DEFAULT_STEPS_PER_EPISODE
             agent.learn(state, action, reward, next_state)
             state = next_state
             total_reward += reward
-            total_waiting += info['total_waiting']
+            total_queue += info['total_queue']
 
         agent.decay_exploration()
-        avg_waiting = total_waiting / steps_per_episode
+        avg_queue = total_queue / steps_per_episode
         reward_history.append(total_reward)
 
         if total_reward > best_reward:
@@ -366,7 +341,7 @@ def train(episodes=DEFAULT_EPISODES, steps_per_episode=DEFAULT_STEPS_PER_EPISODE
         if verbose or (episode + 1) % log_interval == 0 or episode == 0:
             print(f"  Episode {episode+1:>5}/{episodes}  |  "
                   f"Reward: {total_reward:>8.1f}  |  "
-                  f"Avg Wait: {avg_waiting:>7.1f}s  |  "
+                  f"Avg Queue: {avg_queue:>5.1f}  |  "
                   f"ε: {agent.epsilon:.4f}  |  "
                   f"Best: {best_reward:>8.1f}")
 
@@ -385,7 +360,7 @@ def train(episodes=DEFAULT_EPISODES, steps_per_episode=DEFAULT_STEPS_PER_EPISODE
     print(f"  Improvement:                 {improvement:+.1f}%")
     print()
 
-    agent.save()
+    agent.save(out_path)
     return agent, reward_history
 
 
@@ -393,119 +368,69 @@ def train(episodes=DEFAULT_EPISODES, steps_per_episode=DEFAULT_STEPS_PER_EPISODE
 # EVALUATION
 # ─────────────────────────────────────────────────────────────────────────────
 
-def evaluate(agent, num_steps=50):
+def run_policy(policy, initial_queues, initial_green, schedule):
+    """Run one policy on a fixed arrival schedule.
+
+    Returns (avg_wait_s, vehicles_cleared, avg_queue, max_red_s), where avg_wait_s
+    is the average wait of a served vehicle by Little's law: queue length divided by
+    service rate, times the 30 s phase length.
     """
-    Run the trained agent in evaluation mode and display step-by-step decisions.
-
-    Also runs a round-robin baseline for comparison.
-
-    Args:
-        agent: Trained QLearningAgent (epsilon should be 0 or near-0).
-        num_steps: Number of evaluation steps.
-    """
-    print()
-    print("=" * 65)
-    print("  EVALUATION — TRAINED AGENT vs ROUND-ROBIN BASELINE")
-    print("=" * 65)
-
-    # Pre-generate arrival patterns so BOTH strategies face identical traffic
-    np.random.seed(12345)
-    initial_queues = np.random.randint(0, 8, size=NUM_ROADS).astype(float)
-    initial_green = np.random.randint(0, NUM_ROADS)
-    arrival_schedule = []
-    for _ in range(num_steps):
-        step_arrivals = [np.random.poisson(DEFAULT_ARRIVAL_RATES[i]) for i in range(NUM_ROADS)]
-        arrival_schedule.append(step_arrivals)
-
-    # ── Evaluate Trained Agent ──
     env = TrafficIntersectionEnv()
-    env.queues = initial_queues.copy()
-    env.current_green = initial_green
+    env.queues, env.current_green = initial_queues.copy(), initial_green
     env.waiting_times = np.zeros(NUM_ROADS)
-    env.step_count = 0
-    state = env._get_state()
+    cleared = queue_sum = max_red = 0.0
+    for t, arrivals in enumerate(schedule):
+        _, _, info = env.step(policy(t, env), arrivals=arrivals)
+        cleared += info['cleared']
+        queue_sum += info['total_queue']
+        max_red = max(max_red, info['waiting_times'].max())
+    steps = len(schedule)
+    avg_queue = queue_sum / steps
+    avg_wait = GREEN_DURATION * avg_queue / (cleared / steps) if cleared else float('inf')
+    return avg_wait, cleared, avg_queue, max_red
 
-    old_epsilon = agent.epsilon
-    agent.epsilon = 0.0  # Pure exploitation
 
-    total_reward_agent = 0
-    total_waiting_agent = 0
-    total_cleared_agent = 0
-    total_queue_agent = 0
+def evaluate(agent, num_steps=200, num_seeds=30):
+    """
+    Compare the greedy agent with round-robin and longest-queue-first baselines.
+
+    Seed s (0..num_seeds-1) fixes the initial queues, initial green and the full
+    arrival schedule, and every policy faces exactly that traffic.
+    """
+    print()
+    print("=" * 65)
+    print(f"  EVALUATION — {num_seeds} seeds x {num_steps} steps, identical traffic per seed")
+    print("=" * 65)
+
+    policies = {
+        'Q-learning': lambda t, env: int(np.argmax(agent.q_table[env._get_state()])),
+        'Round-robin': lambda t, env: t % NUM_ROADS,
+        'Longest-queue-first': lambda t, env: int(np.argmax(env.queues)),
+    }
+    results = {name: [] for name in policies}
+    for seed in range(num_seeds):
+        np.random.seed(seed)
+        initial_queues = np.random.randint(0, 8, size=NUM_ROADS).astype(float)
+        initial_green = np.random.randint(0, NUM_ROADS)
+        schedule = [[np.random.poisson(DEFAULT_ARRIVAL_RATES[i]) for i in range(NUM_ROADS)]
+                    for _ in range(num_steps)]
+        for name, policy in policies.items():
+            results[name].append(run_policy(policy, initial_queues, initial_green, schedule))
 
     print()
-    print("  +-------------------------------------------------------------+")
-    print("  |                  TRAINED AGENT DECISIONS                     |")
-    print("  +-------+----------------------------+--------+---------------+")
-    print("  | Step  | Queues [R1, R2, R3, R4]    | Action | Reward        |")
-    print("  +-------+----------------------------+--------+---------------+")
+    print(f"  {'Policy':<20} {'Avg wait (s)':>12} {'Cleared':>9} {'Avg queue':>10} {'Max red (s)':>12}")
+    for name, rows in results.items():
+        m = np.mean(rows, axis=0)
+        print(f"  {name:<20} {m[0]:>12.1f} {m[1]:>9.1f} {m[2]:>10.1f} {m[3]:>12.1f}")
 
-    for step in range(num_steps):
-        action = agent.choose_action(state)
-        next_state, reward, info = env.step(action, arrivals=arrival_schedule[step])
-        state = next_state
-        total_reward_agent += reward
-        total_waiting_agent += info['total_waiting']
-        total_cleared_agent += info['cleared']
-        total_queue_agent += info['total_queue']
-
-        q = info['queues'].astype(int)
-        queue_str = f"[{q[0]:>2}, {q[1]:>2}, {q[2]:>2}, {q[3]:>2}]"
-        action_str = f"-> R{action+1} [G]"
-
-        if step < 20 or step >= num_steps - 5:  # Show first 20 and last 5 steps
-            print(f"  | {step+1:>4}  | {queue_str:<26} | {action_str:<6} | {reward:>+11.2f}  |")
-        elif step == 20:
-            print(f"  |  ...  | {'...':^26} | {'...':^6} | {'...':^13} |")
-
-    print("  +-------+----------------------------+--------+---------------+")
-    avg_waiting_agent = total_waiting_agent / num_steps
-    avg_queue_agent = total_queue_agent / num_steps
-
-    agent.epsilon = old_epsilon
-
-    # ── Evaluate Round-Robin Baseline with IDENTICAL traffic ──
-    env_baseline = TrafficIntersectionEnv()
-    env_baseline.queues = initial_queues.copy()
-    env_baseline.current_green = initial_green
-    env_baseline.waiting_times = np.zeros(NUM_ROADS)
-    env_baseline.step_count = 0
-
-    total_reward_baseline = 0
-    total_waiting_baseline = 0
-    total_cleared_baseline = 0
-    total_queue_baseline = 0
-
-    for step in range(num_steps):
-        action = step % NUM_ROADS  # Simple round-robin
-        _, reward, info = env_baseline.step(action, arrivals=arrival_schedule[step])
-        total_reward_baseline += reward
-        total_waiting_baseline += info['total_waiting']
-        total_cleared_baseline += info['cleared']
-        total_queue_baseline += info['total_queue']
-
-    avg_waiting_baseline = total_waiting_baseline / num_steps
-    avg_queue_baseline = total_queue_baseline / num_steps
-
-    # -- Comparison --
-    print()
-    print("  +-------------------------------------------------------------+")
-    print("  |              PERFORMANCE COMPARISON                         |")
-    print("  +-----------------------+--------------+---------------------+")
-    print("  | Metric                | Q-Learning   | Round-Robin         |")
-    print("  +-----------------------+--------------+---------------------+")
-    print(f"  | Total Reward          | {total_reward_agent:>+10.1f}  | {total_reward_baseline:>+17.1f}  |")
-    print(f"  | Avg Waiting Time (s)  | {avg_waiting_agent:>10.1f}  | {avg_waiting_baseline:>17.1f}  |")
-    print(f"  | Vehicles Cleared      | {total_cleared_agent:>10.0f}  | {total_cleared_baseline:>17.0f}  |")
-    print(f"  | Avg Queue Size        | {avg_queue_agent:>10.1f}  | {avg_queue_baseline:>17.1f}  |")
-    print("  +-----------------------+--------------+---------------------+")
-
-    if total_reward_agent > total_reward_baseline:
-        pct = ((total_reward_agent - total_reward_baseline) / abs(total_reward_baseline)) * 100
-        print(f"\n  [OK] Trained agent outperforms round-robin by {pct:.1f}%")
-    else:
-        print(f"\n  [!!] Round-robin performed better. Consider more training episodes.")
-
+    rl = np.array(results['Q-learning'])
+    for base in ('Round-robin', 'Longest-queue-first'):
+        b = np.array(results[base])
+        wins = int(np.sum((rl[:, 0] < b[:, 0]) & (rl[:, 1] >= b[:, 1])))
+        better = rl[:, 0].mean() < b[:, 0].mean() and rl[:, 1].mean() >= b[:, 1].mean()
+        verdict = "[OK] agent beats" if better else "[!!] agent does NOT beat"
+        print(f"\n  {verdict} {base} on mean wait and throughput "
+              f"(lower wait and >= cleared in {wins}/{num_seeds} seeds)")
     print()
 
 
@@ -548,28 +473,40 @@ def analyze_q_table(agent):
 # MAIN ENTRY POINT
 # ─────────────────────────────────────────────────────────────────────────────
 
+def positive_int(value):
+    n = int(value)
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"must be >= 1, got {value}")
+    return n
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Q-Learning Traffic Signal Optimization",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  python QLearning.py                    Train with defaults (2000 episodes)
+  python QLearning.py                    Train with defaults (2000 episodes) -> q_table_trained.npy
+  python QLearning.py --out q_table.npy  Train and replace the bundled table
   python QLearning.py --episodes 5000    Train with custom episode count
-  python QLearning.py --demo-only        Load saved Q-table, evaluate only
+  python QLearning.py --demo-only        Load bundled q_table.npy, evaluate only
   python QLearning.py --verbose          Show per-episode training details
         """
     )
-    parser.add_argument('--episodes', type=int, default=DEFAULT_EPISODES,
+    parser.add_argument('--episodes', type=positive_int, default=DEFAULT_EPISODES,
                         help=f'Number of training episodes (default: {DEFAULT_EPISODES})')
-    parser.add_argument('--steps', type=int, default=DEFAULT_STEPS_PER_EPISODE,
+    parser.add_argument('--steps', type=positive_int, default=DEFAULT_STEPS_PER_EPISODE,
                         help=f'Steps per episode (default: {DEFAULT_STEPS_PER_EPISODE})')
     parser.add_argument('--demo-only', action='store_true',
-                        help='Skip training, load saved Q-table and evaluate')
+                        help='Skip training, load the bundled q_table.npy and evaluate')
     parser.add_argument('--verbose', action='store_true',
                         help='Show detailed per-episode training output')
-    parser.add_argument('--eval-steps', type=int, default=50,
-                        help='Number of evaluation steps (default: 50)')
+    parser.add_argument('--eval-steps', type=positive_int, default=200,
+                        help='Steps per evaluation seed (default: 200)')
+    parser.add_argument('--seed', type=int, default=0,
+                        help='Training random seed (default: 0)')
+    parser.add_argument('--out', default=TRAINED_Q_TABLE_PATH,
+                        help='Where training saves the Q-table (default: q_table_trained.npy next to this script)')
 
     args = parser.parse_args()
 
@@ -588,19 +525,19 @@ Examples:
         )
         if not agent.load():
             print("  Cannot run demo without a saved Q-table. Train first:")
-            print("    python QLearning.py")
+            print("    python QLearning.py --out q_table.npy")
             sys.exit(1)
-        analyze_q_table(agent)
-        evaluate(agent, num_steps=args.eval_steps)
     else:
         # Train and evaluate
         agent, reward_history = train(
             episodes=args.episodes,
             steps_per_episode=args.steps,
             verbose=args.verbose,
+            out_path=args.out,
+            seed=args.seed,
         )
-        analyze_q_table(agent)
-        evaluate(agent, num_steps=args.eval_steps)
+    analyze_q_table(agent)
+    evaluate(agent, num_steps=args.eval_steps)
 
 
 if __name__ == "__main__":
