@@ -8,7 +8,7 @@ Source: <https://github.com/mihir-m-gandhi/Adaptive-Traffic-Signal-Timer>, file 
 Copyright 2020 Mihir Gandhi. Licensed under the Apache License, Version 2.0; the full text is in [`LICENSES/Apache-2.0-Adaptive-Traffic-Signal-Timer.txt`](LICENSES/Apache-2.0-Adaptive-Traffic-Signal-Timer.txt).
 
 - `Simulation/final.py` is a modified version of that `simulation.py`. Its global configuration (signal defaults, lane start coordinates, signal, timer and count positions, stop lines, turn midpoints) and the `Vehicle` sprite structure come from it. The vehicle-following logic, priority-based signal controller and starvation guard were changed in this project.
-- These images are copied unchanged from `Code/YOLO/darkflow/images/`: `Simulation/images/mod_int.png`, `intersection.jpg`, `car1.png`, `car2.jpg`, and `rickshaw.png` in `down/`, `left/`, `right/` and `up/`.
+- These images are copied unchanged from `Code/YOLO/darkflow/images/`: `Simulation/images/mod_int.png`, and `rickshaw.png` in `down/`, `left/`, `right/` and `up/`.
 
 ## Basic-Traffic-Intersection-Simulation (MIT License)
 

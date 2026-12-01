@@ -279,7 +279,7 @@ AI-Based-Traffic-Management-System/
 
 #### 2. Simulation Constants (`Simulation/final.py`)
 - Screen Dimensions: `1400 x 800` pixels.
-- `defaultRed`: `120s`, `defaultYellow`: `5s`, `defaultGreen`: `15s`, `defaultMinimum`: `10s`, `defaultMaximum`: `60s`.
+- `defaultRed`: `120s`, `defaultYellow`: `5s`, `defaultGreen`: `15s`.
 - `max_red_time` (Starvation threshold): `50s`.
 - Vehicle Speeds: `{'car': 2, 'bus': 1.8, 'truck': 1.8, 'rickshaw': 2, 'bike': 2.5}`.
 - Vehicle Priority: `{'bike': 1, 'car': 2, 'rickshaw': 2, 'bus': 3, 'truck': 4}`.

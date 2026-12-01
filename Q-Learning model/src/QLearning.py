@@ -193,19 +193,6 @@ class TrafficIntersectionEnv:
 
         return next_state, reward, info
 
-    def get_queue_summary(self):
-        """Return human-readable queue summary."""
-        labels = ['empty', 'low', 'medium', 'high']
-        summary = {}
-        for i in range(self.num_roads):
-            level = self._discretize_queue(self.queues[i])
-            summary[f'Road_{i+1}'] = {
-                'vehicles': int(self.queues[i]),
-                'level': labels[level],
-                'waiting_time': int(self.waiting_times[i]),
-            }
-        return summary
-
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Q-LEARNING AGENT

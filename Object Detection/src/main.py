@@ -5,7 +5,6 @@ import os
 import time
 import cv2
 from ultralytics import YOLO 
-import numpy as np 
 import pandas as pd 
 from collections import Counter 
 import cvzone 

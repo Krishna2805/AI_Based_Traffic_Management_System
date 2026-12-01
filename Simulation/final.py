@@ -9,8 +9,6 @@ IMAGES_DIR = os.path.join(BASE_DIR, "images")
 defaultRed = 120
 defaultYellow = 5
 defaultGreen = 15
-defaultMinimum = 10
-defaultMaximum = 60
 
 signals = []
 noOfSignals = 4
@@ -19,18 +17,6 @@ timeElapsed = 0
 
 currentGreen = 0   # Indicates which signal is green
 currentYellow = 0   # Indicates whether yellow signal is on or off 
-
-# Average times for vehicles to pass the intersection
-carTime = 2 
-bikeTime = 1
-rickshawTime = 2.25
-busTime = 2.5
-truckTime = 2.5
-
-noOfLanes = 2
-
-# Red signal time at which cars will be detected at a signal
-detectionTime = 5
 
 speeds = {'car':2, 'bus':1.8, 'truck':1.8, 'rickshaw':2, 'bike':2.5}  # average speeds of vehicles
 
@@ -56,7 +42,6 @@ rotationAngle = 3
 
 # Gap between vehicles
 gap = 25    # stopping gap
-gap2 = 35   # moving gap
 
 pygame.init() #can setup pygame modules 
 simulation = pygame.sprite.Group()  #creates an empty group in Pygame to manage all vehicle sprites in the traffic simulation.
@@ -114,7 +99,7 @@ class Vehicle(pygame.sprite.Sprite):
     def load_image(self):
         path = os.path.join(IMAGES_DIR, self.direction, f"{self.vehicleClass}.png")
         self.originalImage = pygame.image.load(path)
-        self.currentImage = pygame.image.load(path)
+        self.currentImage = self.originalImage
 
     def setup_position(self):
         # Spawn at the lane start, or just behind the previous vehicle if it is still queued there
@@ -311,12 +296,10 @@ class Vehicle(pygame.sprite.Sprite):
                 self.y -= current_speed
                     
 class TrafficSignal:
-    def __init__(self, red, yellow, green, minimum, maximum):
+    def __init__(self, red, yellow, green):
         self.red = red
         self.yellow = yellow
         self.green = green
-        self.minimum = minimum
-        self.maximum = maximum
         self.totalGreenTime = 0
         self.totalRedTime = 0  # Add counter for total red time
         self.priority = 0  # Add priority field
@@ -350,7 +333,7 @@ class TrafficSignal:
     
 
 def setTime():
-    global currentGreen, currentYellow, nextGreen
+    global currentGreen, currentYellow
     min_green_time = 10
     forced_green_time = 15
     max_red_time = 50
@@ -379,7 +362,6 @@ def setTime():
                 
                 # Set forced green signal
                 currentGreen = i
-                nextGreen = (currentGreen + 1) % noOfSignals
                 signals[currentGreen].green = forced_green_time
                 signals[currentGreen].totalRedTime = 0
                 
@@ -411,7 +393,6 @@ def setTime():
             signals[currentGreen].totalGreenTime = 0
             
             currentGreen = list(directionNumbers.values()).index(max_priority_direction)
-            nextGreen = (currentGreen + 1) % noOfSignals
             signals[currentGreen].green = defaultGreen
             signals[currentGreen].totalRedTime = 0
         
@@ -433,13 +414,13 @@ def updateValues():
 
 # Initialization of signals with default values
 def initialize():
-    ts1 = TrafficSignal(0, defaultYellow, defaultGreen, defaultMinimum, defaultMaximum)
+    ts1 = TrafficSignal(0, defaultYellow, defaultGreen)
     signals.append(ts1)
-    ts2 = TrafficSignal(ts1.red+ts1.yellow+ts1.green, defaultYellow, defaultGreen, defaultMinimum, defaultMaximum)
+    ts2 = TrafficSignal(ts1.red+ts1.yellow+ts1.green, defaultYellow, defaultGreen)
     signals.append(ts2)
-    ts3 = TrafficSignal(defaultRed, defaultYellow, defaultGreen, defaultMinimum, defaultMaximum)
+    ts3 = TrafficSignal(defaultRed, defaultYellow, defaultGreen)
     signals.append(ts3)
-    ts4 = TrafficSignal(defaultRed, defaultYellow, defaultGreen, defaultMinimum, defaultMaximum)
+    ts4 = TrafficSignal(defaultRed, defaultYellow, defaultGreen)
     signals.append(ts4)
     thread = threading.Thread(name="timing", target=setTime, args=())
     thread.daemon = True
@@ -536,42 +517,14 @@ class Main:
 
                 # Get vehicle counts using VehicleCounter with proper direction
                 direction = directionNumbers[i]  # Get the direction based on signal number
-                displayText = 0
-                
-                # Count all vehicle types for the current direction
-                if i == 0:
-                    displayText = (
-                        self.vehicle_counter.getBikeCount(direction) +
-                        self.vehicle_counter.getCarCount(direction) +
-                        self.vehicle_counter.getRickshawCount(direction) +
-                        self.vehicle_counter.getBusCount(direction) +
-                        self.vehicle_counter.getTruckCount(direction)
-                    )
-                elif i == 1:
-                    displayText = (
-                        self.vehicle_counter.getBikeCount(direction) +
-                        self.vehicle_counter.getCarCount(direction) +
-                        self.vehicle_counter.getRickshawCount(direction) +
-                        self.vehicle_counter.getBusCount(direction) +
-                        self.vehicle_counter.getTruckCount(direction)
-                    )
-                elif i == 2:
-                    displayText = (
-                        self.vehicle_counter.getBikeCount(direction) +
-                        self.vehicle_counter.getCarCount(direction) +
-                        self.vehicle_counter.getRickshawCount(direction) +
-                        self.vehicle_counter.getBusCount(direction) +
-                        self.vehicle_counter.getTruckCount(direction)
-                    )
-                elif i == 3:
-                    displayText = (
-                        self.vehicle_counter.getBikeCount(direction) +
-                        self.vehicle_counter.getCarCount(direction) +
-                        self.vehicle_counter.getRickshawCount(direction) +
-                        self.vehicle_counter.getBusCount(direction) +
-                        self.vehicle_counter.getTruckCount(direction)
-                    )
-                
+                displayText = (
+                    self.vehicle_counter.getBikeCount(direction) +
+                    self.vehicle_counter.getCarCount(direction) +
+                    self.vehicle_counter.getRickshawCount(direction) +
+                    self.vehicle_counter.getBusCount(direction) +
+                    self.vehicle_counter.getTruckCount(direction)
+                )
+
                 vehicleCountTexts[i] = self.font.render(str(displayText), True, self.black, self.white)
                 self.screen.blit(vehicleCountTexts[i], vehicleCountCoods[i])
 
