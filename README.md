@@ -9,7 +9,7 @@ Three independent modules for adaptive signal control at a 4-way intersection: Y
 - **YOLOv8 Object Detection**: Detects and counts vehicle types (`car`, `motorcycle`, `bus`, `truck`) in intersection lane images.
 - **Priority-Based Green Times**: Scores each lane with vehicle weights (`truck: 4`, `bus: 3`, `car: 2`, `motorcycle: 1`) and maps the score to a green duration of 10–30 s.
 - **Reinforcement Learning (Q-Learning)**: Tabular Q-learning over 1,024 states, trained on a synthetic intersection with Poisson arrivals. On a 30-seed evaluation it cuts average vehicle wait by 11 % versus fixed round-robin (270.2 s vs 302.3 s) and clears 8 % more vehicles (964.7 vs 892.7). The cost is fairness: its longest red time averages 358 s, against 90 s for round-robin. Details and the design history are in [Q_LEARNING_README.md](Q-Learning%20model/Q_LEARNING_README.md).
-- **Pygame 2D Intersection Simulation**: Vehicles spawn on four approaches, follow each other, stop at red, and some turn. A controller gives green to the approach with the highest waiting-vehicle priority and forces green after 50 s of red. Adapted from an open-source simulation; see [Credits](#-credits).
+- **Pygame 2D Intersection Simulation**: Vehicles spawn on four approaches, follow each other, stop at red, and some turn. A controller gives green to the approach with the highest waiting-vehicle priority and schedules a forced green when an approach's red counter reaches 50. The counter pauses during signal transitions, so actual waits can be longer. Adapted from an open-source simulation; see [Credits](#-credits).
 
 ---
 

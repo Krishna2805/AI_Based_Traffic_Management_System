@@ -23,7 +23,8 @@ flowchart TD
         Agent -->|Action 0-3: Select Green Road| Env
         Env -->|Poisson Arrivals & Clearing| StepEval[Red-Time, Queue & Starvation Penalties]
         StepEval -->|Reward Signal| Agent
-        Agent -->|Bellman Updates| QTable[(Saved Weights: q_table.npy)]
+        Agent -->|Training output| QTable[(q_table_trained.npy)]
+        Bundled[(q_table.npy)] -->|Demo evaluation| Agent
         Agent -->|Evaluation Mode| BaselineCmp[30-Seed Eval vs Round-Robin & Longest-Queue-First]
     end
 
@@ -90,7 +91,7 @@ AI-Based-Traffic-Management-System/
 └── Simulation/                         # Multithreaded 2D Pygame Simulation Module
     ├── final.py                        # Pygame 4-way intersection simulation, vehicle physics & signal threads
     └── images/                         # Graphical assets (mod_int.png, signals/red.png, vehicle sprites)
-        ├── intersection.png / mod_int.png
+        ├── mod_int.png
         ├── signals/ (red.png, yellow.png, green.png)
         ├── right/ (car.png, bus.png, truck.png, bike.png, rickshaw.png)
         ├── down/ (car.png, bus.png, truck.png, bike.png, rickshaw.png)
@@ -142,7 +143,7 @@ AI-Based-Traffic-Management-System/
   - `VehicleCounter`: Class providing helper methods (`getBikeCount`, `getCarCount`, `getRickshawCount`, `getBusCount`, `getTruckCount`) for uncrossed vehicles per direction.
   - `TrafficSignal`: Class managing signal state variables (`red`, `yellow`, `green`, `totalGreenTime`, `totalRedTime`, `priority`).
   - `TrafficSignal.updatePriorities()`: Static priority calculator (`bike: 1`, `car: 2`, `rickshaw: 2`, `bus: 3`, `truck: 4`).
-  - `setTime()`: Signal controller thread loop. Enforces `min_green_time = 10s`, transitions through `defaultYellow = 5s`, and forces a 15s green phase if any lane exceeds `max_red_time = 50s` (starvation guard).
+  - `setTime()`: Signal controller thread loop. Enforces `min_green_time = 10s`, transitions through `defaultYellow = 5s`, and forces a 15s green phase when a red lane's counter reaches `max_red_time = 50` (starvation guard).
   - `generateVehicles()`: Vehicle spawner thread loop. Spawns random vehicles every 1.2s across directions 0–3 and lanes 0–2.
   - `Main()`: Pygame display loop controller (1400x800 window at `images/mod_int.png`).
 - **Non-Obvious Details**:
@@ -274,8 +275,8 @@ AI-Based-Traffic-Management-System/
 - `weights_path`: `"yolov8m.pt"` (auto-downloaded by Ultralytics if absent).
 - `classes_path`: `Object Detection/src/classes.txt` (COCO 80 class labels).
 - `priority_values`: `{"truck": 4, "bus": 3, "car": 2, "motorcycle": 1}`.
-- `input_resolution`: `(1020, 500)` pixels for YOLO inference.
-- `green_time_thresholds`: 0 $\rightarrow$ 10s, <10 $\rightarrow$ 15s, <20 $\rightarrow$ 20s, <30 $\rightarrow$ 25s, $\ge 30 \rightarrow$ 30s.
+- OpenCV resizes the source image to 1020 by 500 pixels before passing it to YOLO.
+- `calculate_green_time(priority)`: 0 $\rightarrow$ 10s, <10 $\rightarrow$ 15s, <20 $\rightarrow$ 20s, <30 $\rightarrow$ 25s, $\ge 30 \rightarrow$ 30s.
 
 #### 2. Simulation Constants (`Simulation/final.py`)
 - Screen Dimensions: `1400 x 800` pixels.
@@ -283,7 +284,7 @@ AI-Based-Traffic-Management-System/
 - `max_red_time` (Starvation threshold): `50s`.
 - Vehicle Speeds: `{'car': 2, 'bus': 1.8, 'truck': 1.8, 'rickshaw': 2, 'bike': 2.5}`.
 - Vehicle Priority: `{'bike': 1, 'car': 2, 'rickshaw': 2, 'bus': 3, 'truck': 4}`.
-- Vehicle Spacing: `gap = 25` (stopping gap), `gap2 = 35` (moving gap), `stopping_distance = 50`.
+- Vehicle Spacing: `gap = 25` pixels at spawn, `safe_distance = 35` pixels for following, and `stopping_distance = 50` pixels for slowing near a red signal.
 - Stopline Coordinates: `{'right': 590, 'down': 330, 'left': 800, 'up': 535}`.
 
 #### 3. Q-Learning Hyperparameters (`Q-Learning model/src/QLearning.py`)
@@ -341,7 +342,7 @@ python trafficsignal.py
 ```bash
 cd "Q-Learning model/src"
 
-# Option A: Train agent (2000 episodes) and run evaluation vs round-robin
+# Option A: Train agent (2000 episodes) and evaluate against round-robin and longest-queue-first
 python QLearning.py
 
 # Option B: Evaluate pre-trained q_table.npy without re-training
@@ -374,7 +375,7 @@ python final.py
    - *Decision*: Discretize traffic queue levels into 4 bins per road ($4^4 \times 4 = 1,024$ total states) and use tabular Q-learning.
    - *Rationale*: A 1,024 × 4 table trains in about 20 seconds on a CPU, every policy action can be inspected directly, and there is no neural network to tune.
 3. **Starvation Prevention**:
-   - *Simulation (`final.py`)*: Hard 50-second timeout (`max_red_time = 50`) forces a 15-second green phase regardless of other lane queues.
+   - *Simulation (`final.py`)*: When a red counter reaches 50, the controller starts a 5-second yellow transition and then gives that approach 15 seconds of green. The red counters pause during yellow transitions and forced-green sleeps, so elapsed red time can exceed 50 seconds.
    - *RL Environment (`QLearning.py`)*: Soft penalty above 120 s of red (`(red_time - 120) * 2`). The bundled policy's longest red time still averages 358 s (round-robin: 90 s).
 4. **Pre-Rotated Directional Sprites vs. Dynamic Runtime Rotation**:
    - *Decision*: `Simulation/images/` contains pre-rendered directional folders (`right/`, `down/`, `left/`, `up/`) for base sprites, reserving runtime dynamic rotation (`pygame.transform.rotate`) strictly for active turning maneuvers.
