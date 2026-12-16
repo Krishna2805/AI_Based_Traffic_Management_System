@@ -1,6 +1,6 @@
 # Intelligent AI-Based Traffic Management System
 
-Three independent modules for adaptive signal control at a 4-way intersection: YOLOv8 vehicle detection that turns lane images into green-signal durations, a tabular Q-learning agent that picks which road gets green, and a Pygame intersection simulation with a priority-based signal controller. The modules do not exchange data; each one runs on its own.
+Three independent modules for adaptive signal control at a 4-way intersection: YOLOv8 vehicle detection that turns lane images into green-signal durations, a tabular Q-learning agent that picks which road gets green, and a Pygame intersection simulation with a priority-based signal controller. The modules do not exchange data; each one runs on its own. The architecture and design notes are in [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
 
 ---
 
@@ -9,15 +9,16 @@ Three independent modules for adaptive signal control at a 4-way intersection: Y
 - **YOLOv8 Object Detection**: Detects and counts vehicle types (`car`, `motorcycle`, `bus`, `truck`) in intersection lane images.
 - **Priority-Based Green Times**: Scores each lane with vehicle weights (`truck: 4`, `bus: 3`, `car: 2`, `motorcycle: 1`) and maps the score to a green duration of 10–30 s.
 - **Reinforcement Learning (Q-Learning)**: Tabular Q-learning over 1,024 states, trained on a synthetic intersection with Poisson arrivals. On a 30-seed evaluation it cuts average vehicle wait by 11 % versus fixed round-robin (270.2 s vs 302.3 s) and clears 8 % more vehicles (964.7 vs 892.7). The cost is fairness: its longest red time averages 358 s, against 90 s for round-robin. Details and the design history are in [Q_LEARNING_README.md](Q-Learning%20model/Q_LEARNING_README.md).
-- **Pygame 2D Intersection Simulation**: Vehicles spawn on four approaches, follow each other, stop at red, and some turn. A controller gives green to the approach with the highest waiting-vehicle priority and schedules a forced green when an approach's red counter reaches 50. The counter pauses during signal transitions, so actual waits can be longer. Adapted from an open-source simulation; see [Credits](#-credits).
+- **Pygame 2D Intersection Simulation**: Vehicles spawn on four approaches, follow each other, stop at red, and some turn. A controller gives green to the approach with the highest waiting-vehicle priority and schedules a forced green when an approach's red counter reaches 50. The counter pauses during yellow and forced-green phases, so actual waits can be longer. Adapted from an open-source simulation; see [Credits](#-credits).
 
 ---
 
 ## 📂 Project Structure
 
 ```
-AI-Based-Traffic-Management-System/
+AI_Based_Traffic_Management_System/
 ├── README.md                           # Project quickstart & setup guide
+├── PROJECT_CONTEXT.md                  # Architecture, data flow and design notes
 ├── requirements.txt                    # Pinned Python dependencies
 ├── THIRD_PARTY_NOTICES.md              # Attribution for adapted code and images
 ├── LICENSES/                           # Third-party license texts
@@ -59,15 +60,21 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-On Windows, the `torch` wheel from PyPI is CPU-only. For a GPU there, install a CUDA build of `torch`/`torchvision` from <https://pytorch.org> first.
+On Windows, the `torch` wheel from PyPI is CPU-only. To use a GPU there, install the CUDA builds of the `torch` and `torchvision` versions pinned in `requirements.txt` (see <https://pytorch.org>) before running the last command.
 
-### 3. Model Weights & Pre-Trained RL Q-Table
-- **YOLOv8 Medium (`yolov8m.pt`)**: If `Object Detection/src/yolov8m.pt` is missing, Ultralytics downloads it into the current directory on the first run of `main.py`. With the commands below, that is `Object Detection/src/`.
-- **Pre-Trained Q-Table (`q_table.npy`)**: A trained 1,024-state Q-table is bundled at `Q-Learning model/src/q_table.npy`, so you can run the evaluation without training. Training takes about 20 seconds on a laptop CPU and is seeded, so it is reproducible.
+### 3. Model Weights, Q-Table & Data
+- **YOLOv8 Medium (`yolov8m.pt`)**: The first run of `main.py` or `trafficsignal.py` downloads the COCO-pretrained weights to `Object Detection/src/yolov8m.pt`; later runs reuse that file. The project does not train or fine-tune YOLO. To fetch the weights beforehand, run this from the repository root, or download [yolov8m.pt](https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8m.pt) in a browser and put it in that folder:
 
-**1-Line Verification Command:**
+  ```bash
+  python -c "from ultralytics import YOLO; YOLO('Object Detection/src/yolov8m.pt')"
+  ```
+- **Pre-Trained Q-Table (`q_table.npy`)**: A trained 1,024-state Q-table is bundled at `Q-Learning model/src/q_table.npy`, so you can run the evaluation without training. To retrain it, see [Module 3](#module-3-q-learning-signal-optimization-reinforcement-learning). Training takes about 20 seconds on a laptop CPU and is seeded, so it is reproducible.
+- **Data**: There is no dataset to download. The sample lane images are in `Object Detection/set1/`, and the Q-learning environment and the simulation generate their own traffic.
+
+**Quick check after installing:**
 ```bash
-cd "Q-Learning model/src"; python QLearning.py --demo-only
+cd "Q-Learning model/src"
+python QLearning.py --demo-only
 ```
 
 ---
@@ -81,7 +88,7 @@ Asks for up to 4 lane images, detects vehicles, prints the counts and a priority
 cd "Object Detection/src"
 python main.py
 ```
-*Note: A file dialog opens 4 times; pick lane images (for example from `Object Detection/set1/`) or press Cancel to skip one. The image windows close after 10 seconds; press `q` in one of them, or close them all, to finish sooner.*
+*Note: A file dialog opens 4 times; pick lane images (for example from `Object Detection/set1/`) or press Cancel to skip one (the other images keep their lane numbers). The image windows close after 10 seconds; press `q` in one of them, or close them all, to finish sooner.*
 
 ---
 
@@ -113,7 +120,7 @@ python QLearning.py --verbose            # Print every training episode
 python QLearning.py --out q_table.npy    # Train and replace the bundled table
 ```
 
-By default, training saves to `q_table_trained.npy` and leaves the bundled `q_table.npy` unchanged.
+All options are listed by `python QLearning.py --help`. By default, training saves to `q_table_trained.npy` and leaves the bundled `q_table.npy` unchanged.
 
 **Design history** (30 seeds × 200 steps, same traffic for every policy):
 
@@ -127,7 +134,7 @@ By default, training saves to `q_table_trained.npy` and leaves the bundled `q_ta
 ---
 
 ### Module 4: 2D Traffic Intersection Simulation
-Opens a 1400×800 Pygame window, capped at 60 FPS. Vehicles arrive on all four approaches, and each signal shows its current priority score (`P:`) and its number of waiting vehicles. Close the window to stop.
+Opens a 1400×800 Pygame window, capped at 60 FPS. Vehicles arrive on all four approaches, and each signal shows its current priority score (`P:`) and its number of waiting vehicles. Close the window to stop; otherwise it closes by itself after 6,000 seconds.
 
 ```bash
 cd Simulation

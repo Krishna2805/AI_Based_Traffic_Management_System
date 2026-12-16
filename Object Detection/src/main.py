@@ -15,9 +15,7 @@ DISPLAY_SECONDS = 10  # result windows close after this long, or earlier when 'q
 
 # Load the YOLO model and class labels
 script_dir = os.path.dirname(os.path.abspath(__file__))
-weights_path = os.path.join(script_dir, "yolov8m.pt")
-model_source = weights_path if os.path.exists(weights_path) else "yolov8m.pt"
-model = YOLO(model_source)
+model = YOLO(os.path.join(script_dir, "yolov8m.pt"))  # downloaded to this path if missing
 
 classes_path = os.path.join(script_dir, "classes.txt")
 if os.path.exists(classes_path):
@@ -30,11 +28,11 @@ else:
 
 def object_detc(feed):
     outcome = model.predict(feed)
-    detection_res = outcome[0].boxes.data
+    detection_res = outcome[0].boxes.data.cpu()  # pandas cannot read a GPU tensor
     df = pd.DataFrame(detection_res).astype("float")
     ob_classes = []
 
-    for index, row in df.iterrows():
+    for _, row in df.iterrows():
         left = int(row[0])
         top = int(row[1])
         right = int(row[2])
@@ -85,8 +83,8 @@ def CalculateTotalPriority(count_dict):
 root = tk.Tk()
 root.withdraw()
 
-# Store results for each image
-total_priorities_per_image = []
+# Store results for each image: {image number: priority}; a skipped image has no entry
+total_priorities_per_image = {}
 shown_windows = []
 
 # Select and process up to 4 images
@@ -110,7 +108,7 @@ for i in range(4):
         # Count the specific objects and calculate total priority
         count_dict = CountObInImg(ob_classes)
         total_priority = CalculateTotalPriority(count_dict)
-        total_priorities_per_image.append(total_priority)
+        total_priorities_per_image[i + 1] = total_priority
         
         # Display the image with detected objects in a separate window for each
         window_title = f"Image {i+1}"
@@ -118,14 +116,12 @@ for i in range(4):
         cv2.waitKey(1)  # draw the window now, not only after the last image
         shown_windows.append(window_title)
 
-    print("\nProcessing complete!")
-
 root.destroy()  # the hidden dialog window; left alive, it keeps trafficsignal.py's mainloop from returning
 print("All selected images processed.")
 
 # Print the total priorities for each image
-for i, priority in enumerate(total_priorities_per_image):
-    print(f"Total priority for Image {i+1}: {priority}")
+for number, priority in total_priorities_per_image.items():
+    print(f"Total priority for Image {number}: {priority}")
 
 # Keep the image windows open for DISPLAY_SECONDS, until 'q' is pressed, or until every window is closed
 if shown_windows:

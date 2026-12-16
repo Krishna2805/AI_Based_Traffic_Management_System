@@ -6,9 +6,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMAGES_DIR = os.path.join(BASE_DIR, "images")
 
 # Default values of signal times
-defaultRed = 120
 defaultYellow = 5
-defaultGreen = 15
 
 signals = []
 noOfSignals = 4
@@ -24,7 +22,7 @@ speeds = {'car':2, 'bus':1.8, 'truck':1.8, 'rickshaw':2, 'bike':2.5}  # average 
 x = {'right':[0,0,0], 'down':[755,727,697], 'left':[1400,1400,1400], 'up':[602,627,657]}    
 y = {'right':[348,370,398], 'down':[0,0,0], 'left':[498,466,436], 'up':[800,800,800]}
 
-vehicles = {'right': {0:[], 1:[], 2:[], 'crossed':0}, 'down': {0:[], 1:[], 2:[], 'crossed':0}, 'left': {0:[], 1:[], 2:[], 'crossed':0}, 'up': {0:[], 1:[], 2:[], 'crossed':0}}
+vehicles = {'right': {0:[], 1:[], 2:[]}, 'down': {0:[], 1:[], 2:[]}, 'left': {0:[], 1:[], 2:[]}, 'up': {0:[], 1:[], 2:[]}}
 vehicleTypes = {0:'car', 1:'bus', 2:'truck', 3:'rickshaw', 4:'bike'}
 directionNumbers = {0:'right', 1:'down', 2:'left', 3:'up'}
 
@@ -32,7 +30,6 @@ directionNumbers = {0:'right', 1:'down', 2:'left', 3:'up'}
 signalCoods = [(530,230),(810,230),(810,570),(530,570)]
 signalTimerCoods = [(530,210),(810,210),(810,550),(530,550)]
 vehicleCountCoods = [(480,210),(880,210),(880,550),(480,550)]
-vehicleCountTexts = ["0", "0", "0", "0"]
 
 # Coordinates of stop lines
 stopLines = {'right': 590, 'down': 330, 'left': 800, 'up': 535}
@@ -51,10 +48,9 @@ class VehicleCounter:
         count = 0
         if direction in vehicles:
             for lane in vehicles[direction]:
-                if isinstance(lane, int):
-                    for vehicle in vehicles[direction][lane]:
-                        if vehicle.vehicleClass == vehicle_type and vehicle.crossed == 0:
-                            count += 1
+                for vehicle in vehicles[direction][lane]:
+                    if vehicle.vehicleClass == vehicle_type and vehicle.crossed == 0:
+                        count += 1
         return count
     
     def getBikeCount(self, direction):
@@ -74,18 +70,17 @@ class VehicleCounter:
 
         
 class Vehicle(pygame.sprite.Sprite):
-    def __init__(self, lane, vehicleClass, direction_number, direction, will_turn):
+    def __init__(self, lane, vehicleClass, direction, will_turn):
         pygame.sprite.Sprite.__init__(self)
-        self.setup_basic_attributes(lane, vehicleClass, direction_number, direction, will_turn)
+        self.setup_basic_attributes(lane, vehicleClass, direction, will_turn)
         self.load_image()
         self.setup_position()
         simulation.add(self)
         
-    def setup_basic_attributes(self, lane, vehicleClass, direction_number, direction, will_turn):
+    def setup_basic_attributes(self, lane, vehicleClass, direction, will_turn):
         self.lane = lane
         self.vehicleClass = vehicleClass
         self.speed = speeds[vehicleClass]
-        self.direction_number = direction_number
         self.direction = direction
         self.x = x[direction][lane]
         self.y = y[direction][lane]
@@ -210,7 +205,6 @@ class Vehicle(pygame.sprite.Sprite):
     def __handle_right_movement(self, current_speed):
         if self.crossed == 0 and self.x + self.currentImage.get_rect().width > stopLines[self.direction]:
             self.crossed = 1
-            vehicles[self.direction]['crossed'] += 1
             
         if self.willTurn:
             if self.crossed == 0 or self.x + self.currentImage.get_rect().width < mid[self.direction]['x']:
@@ -232,7 +226,6 @@ class Vehicle(pygame.sprite.Sprite):
     def __handle_down_movement(self, current_speed):
         if self.crossed == 0 and self.y + self.currentImage.get_rect().height > stopLines[self.direction]:
             self.crossed = 1
-            vehicles[self.direction]['crossed'] += 1
             
         if self.willTurn:
             if self.crossed == 0 or self.y + self.currentImage.get_rect().height < mid[self.direction]['y']:
@@ -254,7 +247,6 @@ class Vehicle(pygame.sprite.Sprite):
     def __handle_left_movement(self, current_speed):
         if self.crossed == 0 and self.x < stopLines[self.direction]:
             self.crossed = 1
-            vehicles[self.direction]['crossed'] += 1
             
         if self.willTurn:
             if self.crossed == 0 or self.x > mid[self.direction]['x']:
@@ -276,7 +268,6 @@ class Vehicle(pygame.sprite.Sprite):
     def __handle_up_movement(self, current_speed):
         if self.crossed == 0 and self.y < stopLines[self.direction]:
             self.crossed = 1
-            vehicles[self.direction]['crossed'] += 1
             
         if self.willTurn:
             if self.crossed == 0 or self.y > mid[self.direction]['y']:
@@ -296,10 +287,7 @@ class Vehicle(pygame.sprite.Sprite):
                 self.y -= current_speed
                     
 class TrafficSignal:
-    def __init__(self, red, yellow, green):
-        self.red = red
-        self.yellow = yellow
-        self.green = green
+    def __init__(self):
         self.totalGreenTime = 0
         self.totalRedTime = 0  # Add counter for total red time
         self.priority = 0  # Add priority field
@@ -350,24 +338,18 @@ def setTime():
                 
                 # Transition current green to red
                 currentYellow = 1
-                signals[currentGreen].yellow = defaultYellow
-                signals[currentGreen].green = 0
                 time.sleep(defaultYellow)
                 
                 # Reset signal states
-                signals[currentGreen].yellow = 0
                 currentYellow = 0
-                signals[currentGreen].red = defaultRed
                 signals[currentGreen].totalGreenTime = 0
                 
                 # Set forced green signal
                 currentGreen = i
-                signals[currentGreen].green = forced_green_time
                 signals[currentGreen].totalRedTime = 0
                 
                 updateValues()
                 time.sleep(forced_green_time)
-                continue
         
         # Normal priority-based signal management
         max_priority_direction = max(priorities, key=priorities.get)
@@ -383,17 +365,12 @@ def setTime():
             max_priority > current_priority):
             
             currentYellow = 1
-            signals[currentGreen].yellow = defaultYellow
-            signals[currentGreen].green = 0
             time.sleep(defaultYellow)
             
-            signals[currentGreen].yellow = 0
             currentYellow = 0
-            signals[currentGreen].red = defaultRed
             signals[currentGreen].totalGreenTime = 0
             
             currentGreen = list(directionNumbers.values()).index(max_priority_direction)
-            signals[currentGreen].green = defaultGreen
             signals[currentGreen].totalRedTime = 0
         
         updateValues()
@@ -402,26 +379,15 @@ def setTime():
 def updateValues():
     for i in range(0, noOfSignals):
         if(i==currentGreen):
-            if(currentYellow==0):
-                signals[i].green-=1
-                signals[i].totalGreenTime+=1
-                signals[i].totalRedTime = 0  # Reset red time when green
-            else:
-                signals[i].yellow-=1
+            signals[i].totalGreenTime+=1
+            signals[i].totalRedTime = 0  # Reset red time when green
         else:
-            signals[i].red-=1
             signals[i].totalRedTime+=1
 
-# Initialization of signals with default values
+# Create the four signals and start the controller thread
 def initialize():
-    ts1 = TrafficSignal(0, defaultYellow, defaultGreen)
-    signals.append(ts1)
-    ts2 = TrafficSignal(ts1.red+ts1.yellow+ts1.green, defaultYellow, defaultGreen)
-    signals.append(ts2)
-    ts3 = TrafficSignal(defaultRed, defaultYellow, defaultGreen)
-    signals.append(ts3)
-    ts4 = TrafficSignal(defaultRed, defaultYellow, defaultGreen)
-    signals.append(ts4)
+    for _ in range(noOfSignals):
+        signals.append(TrafficSignal())
     thread = threading.Thread(name="timing", target=setTime, args=())
     thread.daemon = True
     thread.start()
@@ -441,22 +407,17 @@ def generateVehicles():
             temp = random.randint(0,4)
             if(temp<=2):
                 will_turn = 1
-            elif(temp>2):
-                will_turn = 0
         direction_number = random.randint(0, 3)  # Ensures an equal chance for each direction (0, 1, 2, 3)
-        Vehicle(lane_number, vehicleTypes[vehicle_type], direction_number, directionNumbers[direction_number], will_turn)
+        Vehicle(lane_number, vehicleTypes[vehicle_type], directionNumbers[direction_number], will_turn)
         time.sleep(1.2)
 
 def simulationTime():
-    global timeElapsed, simTime
+    global timeElapsed
     while(True):
         timeElapsed += 1
         time.sleep(1)
         if(timeElapsed==simTime):
-            totalVehicles = 0
-            for i in range(noOfSignals):
-                totalVehicles += vehicles[directionNumbers[i]]['crossed']
-            os._exit(1)
+            pygame.event.post(pygame.event.Event(pygame.QUIT))  # same clean exit as closing the window
 
 class Main:
     def __init__(self):
@@ -467,9 +428,7 @@ class Main:
         self.thread4.daemon = True
         self.thread4.start()
 
-        self.thread2 = threading.Thread(name="initialization", target=initialize, args=())
-        self.thread2.daemon = True
-        self.thread2.start()
+        initialize()  # not in a thread: the render loop below needs all four signals
 
         # Colours 
         self.black = (0, 0, 0)
@@ -525,8 +484,8 @@ class Main:
                     self.vehicle_counter.getTruckCount(direction)
                 )
 
-                vehicleCountTexts[i] = self.font.render(str(displayText), True, self.black, self.white)
-                self.screen.blit(vehicleCountTexts[i], vehicleCountCoods[i])
+                countText = self.font.render(str(displayText), True, self.black, self.white)
+                self.screen.blit(countText, vehicleCountCoods[i])
 
             timeElapsedText = self.font.render(("Time Elapsed: " + str(timeElapsed)), True, self.black, self.white)
             self.screen.blit(timeElapsedText, (1100, 50))

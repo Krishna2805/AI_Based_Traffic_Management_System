@@ -238,7 +238,6 @@ class QLearningAgent:
         td_target = reward + self.gamma * best_next
         td_error = td_target - self.q_table[state, action]
         self.q_table[state, action] += self.lr * td_error
-        return td_error
 
     def decay_exploration(self):
         """Reduce exploration rate after each episode."""
@@ -467,6 +466,23 @@ def positive_int(value):
     return n
 
 
+def seed_int(value):
+    n = int(value)
+    if not 0 <= n < 2**32:
+        raise argparse.ArgumentTypeError(f"must be between 0 and 2**32 - 1, got {value}")
+    return n
+
+
+def npy_path(value):
+    """Reject a bad --out before training starts, not after."""
+    path = value if value.endswith('.npy') else value + '.npy'  # np.save adds the extension anyway
+    if not os.path.basename(value).strip('.') or os.path.isdir(path):
+        raise argparse.ArgumentTypeError(f"must name a file, got {value!r}")
+    if not os.path.isdir(os.path.dirname(os.path.abspath(path))):
+        raise argparse.ArgumentTypeError(f"folder does not exist: {value}")
+    return path
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Q-Learning Traffic Signal Optimization",
@@ -490,9 +506,9 @@ Examples:
                         help='Show detailed per-episode training output')
     parser.add_argument('--eval-steps', type=positive_int, default=200,
                         help='Steps per evaluation seed (default: 200)')
-    parser.add_argument('--seed', type=int, default=0,
+    parser.add_argument('--seed', type=seed_int, default=0,
                         help='Training random seed (default: 0)')
-    parser.add_argument('--out', default=TRAINED_Q_TABLE_PATH,
+    parser.add_argument('--out', type=npy_path, default=TRAINED_Q_TABLE_PATH,
                         help='Where training saves the Q-table (default: q_table_trained.npy next to this script)')
 
     args = parser.parse_args()
@@ -516,7 +532,7 @@ Examples:
             sys.exit(1)
     else:
         # Train and evaluate
-        agent, reward_history = train(
+        agent, _ = train(
             episodes=args.episodes,
             steps_per_episode=args.steps,
             verbose=args.verbose,

@@ -57,10 +57,10 @@ The state encodes 5 features:
 
 | Feature | Values | Description |
 |---|---|---|
-| Road 0 queue level | 0-3 | empty / low / medium / high |
 | Road 1 queue level | 0-3 | empty / low / medium / high |
 | Road 2 queue level | 0-3 | empty / low / medium / high |
 | Road 3 queue level | 0-3 | empty / low / medium / high |
+| Road 4 queue level | 0-3 | empty / low / medium / high |
 | Current green phase | 0-3 | Which road currently has green |
 
 Queue levels are discretized from raw vehicle counts:
@@ -122,6 +122,7 @@ Each time step simulates a 30-second green phase:
 | Longest-queue-first | 424.6 | 999.6 | 70.7 | 811.0 |
 
 - **Avg wait** is the average wait of a served vehicle, from Little's law: 30 s × average queue ÷ vehicles cleared per step.
+- **Dropped vehicles:** arrivals beyond the 20-vehicle cap leave the model and are not part of the wait. Per run that is 501 vehicles for the agent, 573 for round-robin and 437 for longest-queue-first, so the wait is an estimate for this capped model, not a measurement of real traffic.
 - **Longest red** is the longest time any road waited for green in a seed, averaged over the 30 seeds.
 - **Q-learning vs round-robin:** the agent has an 11 % lower average wait and clears 8 % more vehicles. Both hold on all 30 of 30 seeds.
 - **Q-learning vs longest-queue-first:** that baseline clears more vehicles (999.6 vs 964.7) at a much higher average wait. The agent does not beat it on both metrics.
@@ -189,7 +190,7 @@ python QLearning.py --eval-steps 100
 python QLearning.py --out q_table.npy
 ```
 
-Counts must be at least 1; anything else is rejected with a usage error.
+Counts must be at least 1, the seed must be between 0 and 2³² − 1, and `--out` must name a file in an existing folder; anything else is rejected with a usage error before training starts.
 
 ### Demo Only (Load Saved Model)
 
