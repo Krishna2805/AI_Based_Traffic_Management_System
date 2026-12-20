@@ -476,8 +476,11 @@ def seed_int(value):
 def npy_path(value):
     """Reject a bad --out before training starts, not after."""
     path = value if value.endswith('.npy') else value + '.npy'  # np.save adds the extension anyway
+    name = os.path.basename(path)
     if not os.path.basename(value).strip('.') or os.path.isdir(path):
         raise argparse.ArgumentTypeError(f"must name a file, got {value!r}")
+    if os.name == 'nt' and any(c in '<>:"|?*' or ord(c) < 32 for c in name):
+        raise argparse.ArgumentTypeError(f"invalid filename: {value!r}")
     if not os.path.isdir(os.path.dirname(os.path.abspath(path))):
         raise argparse.ArgumentTypeError(f"folder does not exist: {value}")
     return path
