@@ -309,7 +309,7 @@ def train(episodes=DEFAULT_EPISODES, steps_per_episode=DEFAULT_STEPS_PER_EPISODE
         total_reward = 0
         total_queue = 0
 
-        for step in range(steps_per_episode):
+        for _ in range(steps_per_episode):
             action = agent.choose_action(state)
             next_state, reward, info = env.step(action)
             agent.learn(state, action, reward, next_state)
@@ -363,7 +363,6 @@ def run_policy(policy, initial_queues, initial_green, schedule):
     """
     env = TrafficIntersectionEnv()
     env.queues, env.current_green = initial_queues.copy(), initial_green
-    env.waiting_times = np.zeros(NUM_ROADS)
     cleared = queue_sum = max_red = 0.0
     for t, arrivals in enumerate(schedule):
         _, _, info = env.step(policy(t, env), arrivals=arrivals)

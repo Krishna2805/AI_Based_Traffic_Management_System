@@ -40,4 +40,3 @@ q_table_trained.npy
 
 # Allow 32KB pre-trained Q-table policy
 !q_table.npy
-!Q-Learning model/src/q_table.npy

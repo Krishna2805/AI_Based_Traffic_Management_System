@@ -346,7 +346,6 @@ def setTime():
                 
                 # Set forced green signal
                 currentGreen = i
-                signals[currentGreen].totalRedTime = 0
                 
                 updateValues()
                 time.sleep(forced_green_time)
@@ -371,7 +370,6 @@ def setTime():
             signals[currentGreen].totalGreenTime = 0
             
             currentGreen = list(directionNumbers.values()).index(max_priority_direction)
-            signals[currentGreen].totalRedTime = 0
         
         updateValues()
         time.sleep(1)
