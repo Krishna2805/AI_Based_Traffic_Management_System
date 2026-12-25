@@ -14,6 +14,7 @@ Three standalone modules for traffic signal control at a 4-way intersection: YOL
 AI_Based_Traffic_Management_System/
 ├── README.md
 ├── requirements.txt
+├── requirements-dev.txt                # requirements.txt + pytest
 ├── THIRD_PARTY_NOTICES.md              # Simulation & sample-image attributions and licenses
 ├── LICENSES/                           # Third-party license texts
 ├── Object Detection/
@@ -28,9 +29,10 @@ AI_Based_Traffic_Management_System/
 │   └── src/
 │       ├── QLearning.py                # Environment, agent, training & evaluation CLI
 │       └── q_table.npy                 # Bundled pre-trained Q-table (1024x4)
-└── Simulation/
-    ├── final.py                        # Pygame 2D intersection simulation
-    └── images/                         # Vehicle sprites & signal graphics
+├── Simulation/
+│   ├── final.py                        # Pygame 2D intersection simulation
+│   └── images/                         # Vehicle sprites & signal graphics
+└── tests/                              # pytest suite
 ```
 
 ## Setup
@@ -117,6 +119,15 @@ Opens a 1400×800 Pygame window capped at 60 FPS. Close the window to stop (auto
 ```bash
 cd Simulation
 python final.py
+```
+
+## Tests
+
+Run without a display, camera, or model download (YOLO, windows, and dialogs are replaced by fakes):
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest tests
 ```
 
 ## Priority & Timing Rules
